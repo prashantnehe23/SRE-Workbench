@@ -74,6 +74,11 @@ impl StructuredError {
     pub fn reason(&self) -> String {
         match self {
             Self::BadSchema(m) => format!("bad_schema: {m}"),
+            // The exact reason the engine and the API know, so a stage can be resumed (S2.6).
+            Self::Provider {
+                error: ProviderError::CostCap { .. },
+                ..
+            } => "cost_cap".to_owned(),
             Self::Provider { error, .. } => format!("provider_error: {error}"),
             Self::Invalid { first, last, .. } => {
                 format!("invalid_output: first answer: {first}; after repair: {last}")
@@ -192,6 +197,7 @@ pub fn run_structured(
     let first_error = match check(&validator, first.content.as_str()) {
         Ok(value) => {
             tally.record(stage, true);
+            provider.annotate_last_call(outcome::OK);
             return Ok(Structured {
                 value,
                 first_pass_valid: true,
@@ -206,6 +212,7 @@ pub fn run_structured(
         Err(e) => e,
     };
     tally.record(stage, false);
+    provider.annotate_last_call(outcome::SCHEMA_INVALID);
     let first_attempt = Attempt {
         outcome: outcome::SCHEMA_INVALID,
         usage: first.usage,
@@ -226,7 +233,13 @@ pub fn run_structured(
             attempts: vec![first_attempt.clone()],
         })?;
     let usage = add(first.usage, second.usage);
-    match check(&validator, second.content.as_str()) {
+    let checked = check(&validator, second.content.as_str());
+    provider.annotate_last_call(if checked.is_ok() {
+        outcome::REPAIR_OK
+    } else {
+        outcome::REPAIR_INVALID
+    });
+    match checked {
         Ok(value) => Ok(Structured {
             value,
             first_pass_valid: false,

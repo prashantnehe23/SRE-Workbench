@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 graph = { path = "../graph" }
+llm = { path = "../llm" }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

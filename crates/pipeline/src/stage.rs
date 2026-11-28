@@ -272,7 +272,7 @@ pub fn parse_stage(s: &str) -> Option<Stage> {
     serde_json::from_value(serde_json::Value::String(s.to_owned())).ok()
 }
 
-fn db(context: &'static str) -> impl Fn(rusqlite::Error) -> StageError {
+pub(crate) fn db(context: &'static str) -> impl Fn(rusqlite::Error) -> StageError {
     move |e| StageError::Db {
         context: context.into(),
         message: e.to_string(),
@@ -384,7 +384,7 @@ impl StageEngine {
         self
     }
 
-    fn conn(&self) -> Result<MutexGuard<'_, Connection>, StageError> {
+    pub(crate) fn conn(&self) -> Result<MutexGuard<'_, Connection>, StageError> {
         self.db.lock().map_err(|_| StageError::Db {
             context: "lock".into(),
             message: "mutex poisoned".into(),

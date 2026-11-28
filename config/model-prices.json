@@ -1,0 +1,9 @@
+{
+  "note": "USD per million tokens. ILLUSTRATIVE VALUES: check them against each vendor's current price page before relying on cost figures or the cost cap. Keys are \"<provider>/<model>\". A model with no entry cannot be called (the cost cap would be unenforceable).",
+  "models": {
+    "openai/gpt-4o": {"input": 2.50, "output": 10.00},
+    "openai/gpt-4o-mini": {"input": 0.15, "output": 0.60},
+    "mistral/mistral-large-latest": {"input": 2.00, "output": 6.00},
+    "mistral/mistral-small-latest": {"input": 0.20, "output": 0.60}
+  }
+}

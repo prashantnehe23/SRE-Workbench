@@ -33,6 +33,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "telemetry",
         sql: include_str!("../migrations/0002_telemetry.sql"),
     },
+    Migration {
+        version: 3,
+        name: "cost_cap",
+        sql: include_str!("../migrations/0003_cost_cap.sql"),
+    },
 ];
 
 /// The schema version this binary writes.

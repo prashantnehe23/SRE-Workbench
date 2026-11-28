@@ -88,6 +88,12 @@ pub enum ProviderError {
     Transport(String),
     /// The answer was not a chat completion.
     BadResponse(String),
+    /// The run's spend has reached its cost cap; no call was made (S2.6).
+    CostCap { spent: f64, cap: f64 },
+    /// No price is configured for the model, so the cap cannot be enforced; no call was made.
+    UnknownPrice(String),
+    /// The call could not be recorded or the spend could not be read; no further calls are made.
+    Metering(String),
 }
 
 impl fmt::Display for ProviderError {
@@ -104,6 +110,11 @@ impl fmt::Display for ProviderError {
             }
             Self::Transport(m) => write!(f, "could not reach the model provider: {m}"),
             Self::BadResponse(m) => write!(f, "unexpected model response: {m}"),
+            Self::CostCap { spent, cap } => write!(
+                f,
+                "cost cap reached: USD {spent:.4} spent of USD {cap:.2}; raise the cap to continue"
+            ),
+            Self::UnknownPrice(m) | Self::Metering(m) => f.write_str(m),
         }
     }
 }
@@ -120,6 +131,9 @@ impl ProviderError {
             Self::Rejected { .. } => "rejected",
             Self::Transport(_) => "transport_error",
             Self::BadResponse(_) => "bad_response",
+            Self::CostCap { .. } => "cost_cap",
+            Self::UnknownPrice(_) => "unknown_price",
+            Self::Metering(_) => "metering_error",
         }
     }
 }
@@ -134,4 +148,9 @@ pub trait Provider: Send + Sync {
 
     /// Send one chat request; return content and token usage.
     fn chat(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError>;
+
+    /// Replace the recorded outcome of the most recent call. A metering wrapper stores it; other
+    /// providers ignore it. Structured output uses it to mark a call `schema_invalid`, `repair_ok`
+    /// and so on, once the answer has been checked.
+    fn annotate_last_call(&self, _outcome: &str) {}
 }
