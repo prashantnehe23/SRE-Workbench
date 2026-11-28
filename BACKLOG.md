@@ -229,7 +229,7 @@ As an SRE I want call edges derived from traces so that the graph shows real dep
 
 **S3.5 Reconciliation and conflicts** — Must
 As an SRE I want disagreements between sources made visible so that I can trust the graph (R5).
-- Where manifest and trace disagree, the trace fact is active, the manifest fact is kept and marked superseded, and a row is written to `conflicts`.
+- Where manifest and trace disagree, the trace fact is active, the manifest's claim is kept as its evidence node and written out in the reason of a row in `conflicts` (the graph cannot hold two `CALLS` edges for one pair; amended by the owner on 28 November 2026, option A).
 - An edge present in manifests but never seen in traces is flagged "declared, not observed", not deleted.
 - Test seeds a contradictory manifest and asserts all three behaviours.
 
