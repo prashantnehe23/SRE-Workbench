@@ -166,7 +166,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a stage's output (R4) */
+        /**
+         * Approve a stage's output (R4)
+         * @description A named person approves the stage that is `awaiting_approval`. Its facts become `approved`
+         *     and readable by later stages. The decision is recorded (who, role, when, comment) and audited.
+         *     409 `illegal_transition` if the stage is not awaiting approval; 409 `conflict` if one of its
+         *     facts was already rejected; 400 `invalid_request` for a bad body, with `detail.issues`.
+         */
         post: operations["approveStage"];
         delete?: never;
         options?: never;
@@ -186,7 +192,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a stage's output; it returns to pending and its facts are marked rejected */
+        /**
+         * Reject a stage's output; it returns to pending and its facts are marked rejected
+         * @description Same rules and errors as `approveStage`. The decision is recorded and audited.
+         */
         post: operations["rejectStage"];
         delete?: never;
         options?: never;
@@ -1419,7 +1428,8 @@ export interface components {
         /**
          * @description Any error. Common codes: not_found, method_not_allowed, invalid_request, illegal_transition,
          *     stage_blocked, conflict, schema_invalid, cost_cap, missing_api_key, sli_not_approved,
-         *     approver_required, target_not_allowed, forbidden_host, forbidden_origin, not_implemented.
+         *     approver_required, target_not_allowed, forbidden_host, forbidden_origin, not_implemented,
+         *     internal_error.
          *     For `invalid_request`, `detail` is `{issues: [{path, message}]}`.
          */
         Error: {
@@ -1958,6 +1968,9 @@ export interface operations {
                     "application/json": components["schemas"]["StageState"];
                 };
             };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -2002,6 +2015,9 @@ export interface operations {
                     "application/json": components["schemas"]["StageState"];
                 };
             };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

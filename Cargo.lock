@@ -2110,13 +2110,17 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "core",
+ "graph",
  "http-body-util",
  "jsonschema",
  "llm",
+ "pipeline",
+ "rusqlite",
  "rust-embed",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tempfile",
  "tokio",
  "tower",
 ]

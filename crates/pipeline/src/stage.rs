@@ -28,7 +28,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use graph::{Batch, EdgeKey, EdgeKind, FactKey, GraphError, GraphStore};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sre_core::{Id, Stage, Status};
 
@@ -97,6 +97,8 @@ pub enum CrashPoint {
     BeforeGraphWrite,
     /// After the facts are written, before the stage is marked `awaiting_approval`.
     AfterGraphWrite,
+    /// After a stage is marked `approved`, before its facts are (see the gate).
+    AfterApprovalFlip,
 }
 
 #[derive(Debug)]
@@ -122,7 +124,7 @@ pub enum StageError {
 }
 
 impl StageError {
-    fn at(self, stage: Stage) -> Self {
+    pub(crate) fn at(self, stage: Stage) -> Self {
         match self {
             Self::IllegalTransition { from, event, .. } => Self::IllegalTransition {
                 stage: Some(stage),
@@ -189,6 +191,8 @@ pub struct StageState {
     pub stage: Stage,
     pub status: StageStatus,
     pub failure_reason: Option<String>,
+    /// When the stage last changed (unix milliseconds), if it has ever run.
+    pub updated_at: Option<i64>,
 }
 
 /// A stage that [`StageEngine::recover`] found interrupted.
@@ -255,14 +259,16 @@ impl Intent {
     }
 }
 
-fn stage_str(stage: Stage) -> String {
+/// The API name of a stage, such as `service_view`.
+pub fn stage_str(stage: Stage) -> String {
     serde_json::to_value(stage)
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()
 }
 
-fn parse_stage(s: &str) -> Option<Stage> {
+/// A stage from its API name, such as `service_view`.
+pub fn parse_stage(s: &str) -> Option<Stage> {
     serde_json::from_value(serde_json::Value::String(s.to_owned())).ok()
 }
 
@@ -277,21 +283,52 @@ struct Row {
     status: StageStatus,
     failure_reason: Option<String>,
     output_json: Option<String>,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
 }
 
-fn load(conn: &Connection, run_id: &str, stage: Stage) -> Result<Row, StageError> {
+impl Row {
+    fn state(&self, stage: Stage) -> StageState {
+        StageState {
+            stage,
+            status: self.status,
+            failure_reason: self.failure_reason.clone(),
+            updated_at: self.finished_at.or(self.started_at),
+        }
+    }
+}
+
+/// One stage of a run. When `project` is set, the run must belong to that project: a run of any
+/// other project is reported as not found, so one project's engine can never touch another's.
+fn load(
+    conn: &Connection,
+    project: Option<&str>,
+    run_id: &str,
+    stage: Stage,
+) -> Result<Row, StageError> {
     let found = conn
         .query_row(
-            "SELECT status, failure_reason, output_json FROM stage_runs WHERE run_id = ?1 AND stage = ?2",
-            params![run_id, stage_str(stage)],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)),
+            "SELECT s.status, s.failure_reason, s.output_json, s.started_at, s.finished_at
+             FROM stage_runs s JOIN runs r ON r.id = s.run_id
+             WHERE s.run_id = ?1 AND s.stage = ?2 AND (?3 IS NULL OR r.project_id = ?3)",
+            params![run_id, stage_str(stage), project],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                ))
+            },
         )
         .optional()
         .map_err(db("read stage"))?;
-    let (status, failure_reason, output_json) = found.ok_or(StageError::NotFound {
-        run_id: run_id.into(),
-        stage: Some(stage),
-    })?;
+    let (status, failure_reason, output_json, started_at, finished_at) =
+        found.ok_or(StageError::NotFound {
+            run_id: run_id.into(),
+            stage: Some(stage),
+        })?;
     let status = StageStatus::parse(&status).ok_or_else(|| StageError::Db {
         context: "read stage".into(),
         message: format!("unknown status `{status}`"),
@@ -300,6 +337,8 @@ fn load(conn: &Connection, run_id: &str, stage: Stage) -> Result<Row, StageError
         status,
         failure_reason,
         output_json,
+        started_at,
+        finished_at,
     })
 }
 
@@ -310,6 +349,8 @@ pub struct StageEngine {
     db: Mutex<Connection>,
     graph: Arc<dyn GraphStore>,
     crash: Option<CrashHook>,
+    /// When set, `recover` looks only at this project's runs (each project has its own graph).
+    project: Option<String>,
 }
 
 impl StageEngine {
@@ -318,7 +359,21 @@ impl StageEngine {
             db: Mutex::new(db),
             graph,
             crash: None,
+            project: None,
         }
+    }
+
+    /// Limit recovery to the runs of one project. All projects share the operational database but
+    /// each has its own graph, so an engine must only recover stages whose facts live in its graph.
+    #[must_use]
+    pub fn with_project(mut self, project_id: &str) -> Self {
+        self.project = Some(project_id.to_owned());
+        self
+    }
+
+    /// The graph store the engine writes facts to.
+    pub fn graph(&self) -> &Arc<dyn GraphStore> {
+        &self.graph
     }
 
     /// Make the engine "crash" where `hook` returns true. For tests.
@@ -339,7 +394,7 @@ impl StageEngine {
     /// Read one stage, releasing the lock before returning so callers can take it again.
     fn row(&self, run_id: &str, stage: Stage) -> Result<Row, StageError> {
         let conn = self.conn()?;
-        load(&conn, run_id, stage)
+        load(&conn, self.project.as_deref(), run_id, stage)
     }
 
     fn crashes_at(&self, point: CrashPoint) -> bool {
@@ -355,8 +410,20 @@ impl StageEngine {
         journey_id: &str,
         now: i64,
     ) -> Result<(), StageError> {
+        if self
+            .project
+            .as_deref()
+            .is_some_and(|mine| mine != project_id)
+        {
+            return Err(StageError::Db {
+                context: "create run".into(),
+                message: format!("this engine serves another project, not `{project_id}`"),
+            });
+        }
         let mut conn = self.conn()?;
-        let tx = conn.transaction().map_err(db("begin run"))?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db("begin run"))?;
         tx.execute(
             "INSERT INTO runs (id, project_id, journey_id, status, started_at) VALUES (?1, ?2, ?3, 'running', ?4)",
             params![run_id, project_id, journey_id, now],
@@ -374,21 +441,18 @@ impl StageEngine {
     }
 
     pub fn status(&self, run_id: &str, stage: Stage) -> Result<StageState, StageError> {
-        let row = self.row(run_id, stage)?;
-        Ok(StageState {
-            stage,
-            status: row.status,
-            failure_reason: row.failure_reason,
-        })
+        Ok(self.row(run_id, stage)?.state(stage))
     }
 
     /// All nine stages of a run, in pipeline order.
     pub fn stages(&self, run_id: &str) -> Result<Vec<StageState>, StageError> {
         let conn = self.conn()?;
         let exists = conn
-            .query_row("SELECT 1 FROM runs WHERE id = ?1", params![run_id], |_| {
-                Ok(())
-            })
+            .query_row(
+                "SELECT 1 FROM runs WHERE id = ?1 AND (?2 IS NULL OR project_id = ?2)",
+                params![run_id, self.project],
+                |_| Ok(()),
+            )
             .optional()
             .map_err(db("read run"))?
             .is_some();
@@ -400,14 +464,7 @@ impl StageEngine {
         }
         ORDER
             .into_iter()
-            .map(|stage| {
-                let row = load(&conn, run_id, stage)?;
-                Ok(StageState {
-                    stage,
-                    status: row.status,
-                    failure_reason: row.failure_reason,
-                })
-            })
+            .map(|stage| Ok(load(&conn, self.project.as_deref(), run_id, stage)?.state(stage)))
             .collect()
     }
 
@@ -420,9 +477,27 @@ impl StageEngine {
         now: i64,
         reason: Option<&str>,
     ) -> Result<(), StageError> {
+        self.apply_with(run_id, stage, event, now, reason, &|_| Ok(()))
+    }
+
+    /// [`apply`](Self::apply), also running `extra` inside the same transaction, so whatever it
+    /// writes (an approval record, an audit entry) commits or rolls back together with the change.
+    fn apply_with(
+        &self,
+        run_id: &str,
+        stage: Stage,
+        event: Event,
+        now: i64,
+        reason: Option<&str>,
+        extra: &dyn Fn(&rusqlite::Transaction<'_>) -> Result<(), StageError>,
+    ) -> Result<(), StageError> {
         let mut conn = self.conn()?;
-        let tx = conn.transaction().map_err(db("begin transition"))?;
-        let current = load(&tx, run_id, stage)?;
+        // IMMEDIATE takes the write lock at the start instead of upgrading a read lock later, so two
+        // connections cannot fail each other with SQLITE_BUSY half way through.
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db("begin transition"))?;
+        let current = load(&tx, self.project.as_deref(), run_id, stage)?;
         let next = next_status(current.status, event).map_err(|e| e.at(stage))?;
         // Each event sets the columns it owns; `status = ?old` makes the change refuse to apply if
         // something else moved the stage in the meantime.
@@ -459,6 +534,7 @@ impl StageEngine {
                 message: "the stage changed while it was being updated".into(),
             });
         }
+        extra(&tx)?;
         tx.commit().map_err(db("commit transition"))
     }
 
@@ -485,12 +561,72 @@ impl StageEngine {
 
     /// `awaiting_approval` back to `pending`; the stage's facts are marked `rejected`.
     pub fn reject(&self, run_id: &str, stage: Stage, now: i64) -> Result<(), StageError> {
+        self.reject_with(run_id, stage, now, &|_| Ok(()))
+    }
+
+    /// [`reject`](Self::reject), also running `extra` in the transaction that moves the stage.
+    pub(crate) fn reject_with(
+        &self,
+        run_id: &str,
+        stage: Stage,
+        now: i64,
+        extra: &dyn Fn(&rusqlite::Transaction<'_>) -> Result<(), StageError>,
+    ) -> Result<(), StageError> {
         let row = self.row(run_id, stage)?;
         next_status(row.status, Event::Reject).map_err(|e| e.at(stage))?;
         // Facts first: if the process dies in between, the stage is still awaiting approval with
         // some facts already rejected, and rejecting again finishes the job.
         self.reject_facts(row.output_json.as_deref())?;
-        self.apply(run_id, stage, Event::Reject, now, None)
+        self.apply_with(run_id, stage, Event::Reject, now, None, extra)
+    }
+
+    /// [`approve`](Self::approve), also running `extra` in the transaction that moves the stage.
+    pub(crate) fn approve_with(
+        &self,
+        run_id: &str,
+        stage: Stage,
+        now: i64,
+        extra: &dyn Fn(&rusqlite::Transaction<'_>) -> Result<(), StageError>,
+    ) -> Result<(), StageError> {
+        self.apply_with(run_id, stage, Event::Approve, now, None, extra)
+    }
+
+    /// The facts a stage wrote (or was about to write), from its recorded write intent.
+    pub fn intent_keys(&self, run_id: &str, stage: Stage) -> Result<Vec<FactKey>, StageError> {
+        let row = self.row(run_id, stage)?;
+        let Some(text) = row.output_json else {
+            return Ok(Vec::new());
+        };
+        let intent: Intent = serde_json::from_str(&text).map_err(|e| StageError::Db {
+            context: "read write intent".into(),
+            message: e.to_string(),
+        })?;
+        intent.keys()
+    }
+
+    /// The current status of a fact, or `None` if it does not exist.
+    pub(crate) fn fact_status(&self, key: &FactKey) -> Result<Option<Status>, StageError> {
+        Ok(match key {
+            FactKey::Node(id) => self.graph.get_node(id)?.map(|n| n.status),
+            FactKey::Edge(k) => self.graph.get_edge(k)?.map(|e| e.status),
+        })
+    }
+
+    /// Mark facts `approved` (those still `proposed` or `verified`). Idempotent.
+    pub(crate) fn approve_facts(&self, keys: &[FactKey]) -> Result<(), StageError> {
+        for key in keys {
+            if matches!(
+                self.fact_status(key)?,
+                Some(Status::Proposed | Status::Verified)
+            ) {
+                self.graph.set_status(key, Status::Approved)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn crash_point(&self, point: CrashPoint) -> bool {
+        self.crashes_at(point)
     }
 
     fn reject_facts(&self, intent: Option<&str>) -> Result<(), StageError> {
@@ -597,10 +733,15 @@ impl StageEngine {
         let interrupted: Vec<(String, Stage, Option<String>)> = {
             let conn = self.conn()?;
             let mut stmt = conn
-                .prepare("SELECT run_id, stage, output_json FROM stage_runs WHERE status = 'running' ORDER BY run_id, stage")
+                .prepare(
+                    "SELECT s.run_id, s.stage, s.output_json
+                     FROM stage_runs s JOIN runs r ON r.id = s.run_id
+                     WHERE s.status = 'running' AND (?1 IS NULL OR r.project_id = ?1)
+                     ORDER BY s.run_id, s.stage",
+                )
                 .map_err(db("find interrupted stages"))?;
             let rows = stmt
-                .query_map([], |r| {
+                .query_map(params![self.project], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
@@ -625,7 +766,41 @@ impl StageEngine {
             self.apply(&run_id, stage, Event::Fail, now, Some("interrupted"))?;
             recovered.push(Recovered { run_id, stage });
         }
+        self.finish_approvals()?;
         Ok(recovered)
+    }
+
+    /// A stage marked `approved` whose facts were not all approved yet means the process died
+    /// between the two steps of an approval. Finish it, so the approved stage's facts become
+    /// readable to later stages (R4). Safe to repeat.
+    fn finish_approvals(&self) -> Result<(), StageError> {
+        let intents: Vec<String> = {
+            let conn = self.conn()?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT s.output_json
+                     FROM stage_runs s JOIN runs r ON r.id = s.run_id
+                     WHERE s.status = 'approved' AND s.output_json IS NOT NULL
+                       AND (?1 IS NULL OR r.project_id = ?1)",
+                )
+                .map_err(db("find approved stages"))?;
+            let rows = stmt
+                .query_map(params![self.project], |r| r.get::<_, String>(0))
+                .map_err(db("find approved stages"))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(db("read approved stage"))?);
+            }
+            out
+        };
+        for text in intents {
+            let intent: Intent = serde_json::from_str(&text).map_err(|e| StageError::Db {
+                context: "read write intent".into(),
+                message: e.to_string(),
+            })?;
+            self.approve_facts(&intent.keys()?)?;
+        }
+        Ok(())
     }
 }
 

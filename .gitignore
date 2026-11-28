@@ -9,3 +9,4 @@ backups/
 fixtures/otel-demo/repo/
 .DS_Store
 fixtures/otel-demo/recording/out/
+workbench-data/

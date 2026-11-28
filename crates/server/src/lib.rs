@@ -7,7 +7,9 @@ mod guard;
 pub mod logging;
 mod protect;
 mod routes;
+mod stages;
 pub mod ui;
+pub mod workspace;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -22,6 +24,7 @@ use tokio::net::TcpListener;
 pub use error::{ApiError, ServerError};
 pub use protect::protect;
 pub use routes::{ROUTES, Route};
+use workspace::{EmptyWorkspace, Workspace};
 
 /// Default listen address: loopback only (R19).
 pub const DEFAULT_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 7878);
@@ -91,21 +94,45 @@ pub fn app() -> Router {
 }
 
 /// The application as `main` runs it: its redactor knows the configured keys, so none can leave in a
-/// response. Prefer this to [`app`], which only knows the built-in patterns.
-pub fn build_app(keys: &llm::config::ProviderKeys) -> Router {
-    app_with(Arc::new(keys.redactor()))
+/// response, and it serves the projects in `workspace`. Prefer this to [`app`], which has neither.
+pub fn build_app(keys: &llm::config::ProviderKeys, workspace: Arc<dyn Workspace>) -> Router {
+    app_with_workspace(Arc::new(keys.redactor()), workspace)
 }
 
-/// [`app`] with a redactor that also knows the configured keys, so none can leave in a response.
+/// Everything `main` does before it listens: open the data directory, recover what a crash left half
+/// done (`now` is unix milliseconds), and build the app. Returns the app and what was recovered.
+pub fn startup(
+    data_dir: &std::path::Path,
+    keys: &llm::config::ProviderKeys,
+    now: i64,
+) -> Result<(Router, Vec<(String, pipeline::stage::Recovered)>), workspace::WorkspaceError> {
+    let workspace = Arc::new(workspace::FsWorkspace::open(data_dir)?);
+    let recovered = workspace.recover_all(now)?;
+    Ok((build_app(keys, workspace), recovered))
+}
+
+/// [`app`] with a redactor that also knows the configured keys, and no projects.
 pub fn app_with(redactor: Arc<Redactor>) -> Router {
-    let mut by_path: std::collections::BTreeMap<&str, MethodRouter> =
+    app_with_workspace(redactor, Arc::new(EmptyWorkspace))
+}
+
+/// The full application: every route in [`ROUTES`], the operations built so far answering for
+/// real from `workspace` and the rest answering 501, the embedded UI, and JSON errors.
+pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>) -> Router {
+    let mut by_path: std::collections::BTreeMap<&str, MethodRouter<Arc<dyn Workspace>>> =
         std::collections::BTreeMap::new();
     for route in ROUTES {
         let operation_id = route.operation_id;
-        let handler =
-            move || async move { ApiError::not_implemented(operation_id).into_response() };
         let router = by_path.remove(route.path).unwrap_or_default();
-        by_path.insert(route.path, router.on(filter(route.method), handler));
+        let method = filter(route.method);
+        let router = match operation_id {
+            "approveStage" => router.on(method, stages::approve),
+            "rejectStage" => router.on(method, stages::reject),
+            _ => router.on(method, move || async move {
+                ApiError::not_implemented(operation_id).into_response()
+            }),
+        };
+        by_path.insert(route.path, router);
     }
     let mut router = Router::new();
     for (path, method_router) in by_path {
@@ -115,6 +142,7 @@ pub fn app_with(redactor: Arc<Redactor>) -> Router {
         .method_not_allowed_fallback(|method: Method, uri: Uri| async move {
             ApiError::method_not_allowed(&method, uri.path()).into_response()
         })
-        .fallback(fallback);
+        .fallback(fallback)
+        .with_state(workspace);
     protect(router, redactor).layer(axum::middleware::from_fn(guard::guard))
 }

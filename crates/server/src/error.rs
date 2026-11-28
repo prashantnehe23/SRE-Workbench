@@ -47,6 +47,34 @@ impl ApiError {
         Self::new(StatusCode::FORBIDDEN, code, message, Value::Null)
     }
 
+    /// The request was not understood. `issues` says what is wrong and where.
+    pub fn invalid_request(message: impl Into<String>, issues: &[(&str, String)]) -> Self {
+        let issues: Vec<Value> = issues
+            .iter()
+            .map(|(path, msg)| json!({ "path": path, "message": msg }))
+            .collect();
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            message,
+            json!({ "issues": issues }),
+        )
+    }
+
+    pub fn conflict(code: &str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, code, message, Value::Null)
+    }
+
+    /// Something failed inside the server. The cause is deliberately not echoed to the client.
+    pub fn internal() -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "something went wrong inside the workbench",
+            Value::Null,
+        )
+    }
+
     /// A response was withheld because it could not be shown to be free of secrets (R12).
     pub fn unsafe_response(message: &str) -> Self {
         Self::new(

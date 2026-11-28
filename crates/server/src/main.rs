@@ -1,5 +1,7 @@
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use llm::config::{Provider, ProviderKeys};
 use server::logging::{Logger, install_panic_hook};
@@ -30,11 +32,25 @@ async fn run(log: &Logger, keys: &ProviderKeys) -> Result<(), Box<dyn std::error
             Err(missing) => log.warn(missing),
         }
     }
+    let data_dir = std::env::var_os("WORKBENCH_DATA_DIR")
+        .map_or_else(|| PathBuf::from("workbench-data"), PathBuf::from);
+    log.info(format!("data directory: {}", data_dir.display()));
+    // Before anything can be read or served: finish what a crash left half done.
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let (app, recovered) = server::startup(&data_dir, keys, now)?;
+    for (project, stage) in recovered {
+        log.warn(format!(
+            "project {project}: stage {:?} of run {} was interrupted and is now failed",
+            stage.stage, stage.run_id
+        ));
+    }
     let listener = server::bind(server::DEFAULT_ADDR).await?;
     log.info(format!(
         "SRE Workbench listening on http://{}",
         listener.local_addr()?
     ));
-    axum::serve(listener, server::build_app(keys)).await?;
+    axum::serve(listener, app).await?;
     Ok(())
 }

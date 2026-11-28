@@ -245,6 +245,10 @@ pub fn open_with(
         Connection::open(files.db).map_err(sqlite(&format!("open {}", files.db.display())))?;
     conn.execute_batch("PRAGMA foreign_keys = ON")
         .map_err(sqlite("enable foreign keys"))?;
+    // Several connections share one file (one per project engine): wait for a lock instead of
+    // failing at once.
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(sqlite("set the busy timeout"))?;
     migrate(&mut conn, migrations)?;
     Ok(conn)
 }

@@ -1,0 +1,144 @@
+//! The stage endpoints that are built so far: approve and reject, the same for every stage (S2.2).
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use pipeline::gate::{Decision, GateError, Role, Verdict};
+use pipeline::stage::{StageError, StageState, parse_stage};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::error::ApiError;
+use crate::workspace::{Workspace, WorkspaceError};
+
+/// The request body of `approveStage` and `rejectStage` (schema `Decision`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecisionBody {
+    approver_name: String,
+    approver_role: String,
+    #[serde(default)]
+    comment: Option<String>,
+}
+
+pub async fn approve(
+    state: State<Arc<dyn Workspace>>,
+    path: Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    decide(state.0, Verdict::Approve, path.0, body).await
+}
+
+pub async fn reject(
+    state: State<Arc<dyn Workspace>>,
+    path: Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    decide(state.0, Verdict::Reject, path.0, body).await
+}
+
+async fn decide(
+    workspace: Arc<dyn Workspace>,
+    verdict: Verdict,
+    (project_id, stage): (String, String),
+    body: Bytes,
+) -> Response {
+    // Storage calls block, so they run off the async threads.
+    let work = move || decide_blocking(workspace.as_ref(), verdict, &project_id, &stage, &body);
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(state)) => (StatusCode::OK, Json(state)).into_response(),
+        Ok(Err(error)) => (*error).into_response(),
+        Err(_) => ApiError::internal().into_response(),
+    }
+}
+
+fn decide_blocking(
+    workspace: &dyn Workspace,
+    verdict: Verdict,
+    project_id: &str,
+    stage: &str,
+    body: &[u8],
+) -> Result<Value, Box<ApiError>> {
+    let stage = parse_stage(stage).ok_or_else(|| {
+        ApiError::invalid_request(
+            "unknown stage",
+            &[("stage", format!("`{stage}` is not one of the nine stages"))],
+        )
+    })?;
+    let decision = parse_decision(verdict, body)?;
+    let (gate, run_id) = workspace
+        .project_gate(project_id)
+        .map_err(workspace_error)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let state = gate
+        .decide(&run_id, stage, &decision, now)
+        .map_err(gate_error)?;
+    Ok(state_json(&run_id, &state))
+}
+
+fn parse_decision(verdict: Verdict, body: &[u8]) -> Result<Decision, Box<ApiError>> {
+    let invalid =
+        |issues: &[(&str, String)]| ApiError::invalid_request("the decision is not valid", issues);
+    let parsed: DecisionBody =
+        serde_json::from_slice(body).map_err(|e| invalid(&[("body", e.to_string())]))?;
+    let mut issues = Vec::new();
+    if parsed.approver_name.trim().is_empty() {
+        issues.push(("approver_name", "the approver must be named".to_owned()));
+    }
+    let role = Role::parse(&parsed.approver_role);
+    if role.is_none() {
+        issues.push((
+            "approver_role",
+            "must be one of sre, development, business".to_owned(),
+        ));
+    }
+    match (role, issues.is_empty()) {
+        (Some(role), true) => Ok(Decision {
+            verdict,
+            approver_name: parsed.approver_name,
+            approver_role: role,
+            comment: parsed.comment,
+        }),
+        _ => Err(invalid(&issues).into()),
+    }
+}
+
+fn state_json(run_id: &str, state: &StageState) -> Value {
+    json!({
+        "stage": pipeline::stage::stage_str(state.stage),
+        "run_id": run_id,
+        "status": state.status.as_str(),
+        "failure_reason": state.failure_reason,
+        "updated_at": state.updated_at,
+    })
+}
+
+fn workspace_error(e: WorkspaceError) -> Box<ApiError> {
+    Box::new(match e {
+        WorkspaceError::NoSuchProject(_) | WorkspaceError::NoRun(_) => {
+            ApiError::not_found(e.to_string())
+        }
+        WorkspaceError::Failed { .. } => ApiError::internal(),
+    })
+}
+
+fn gate_error(e: GateError) -> Box<ApiError> {
+    Box::new(match e {
+        GateError::InvalidDecision { reason } => {
+            ApiError::invalid_request("the decision is not valid", &[("body", reason)])
+        }
+        GateError::NotApprovable { .. } => ApiError::conflict("conflict", e.to_string()),
+        GateError::Stage(StageError::IllegalTransition { .. }) => {
+            ApiError::conflict("illegal_transition", e.to_string())
+        }
+        GateError::Stage(StageError::NotFound { .. }) => ApiError::not_found(e.to_string()),
+        GateError::Stage(_) => ApiError::internal(),
+    })
+}

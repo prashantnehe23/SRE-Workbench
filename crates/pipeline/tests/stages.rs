@@ -790,3 +790,166 @@ fn a_reject_that_stops_half_way_can_be_finished_by_rejecting_again() {
         assert_eq!(count(&graph, Status::Proposed), 0, "{name}");
     });
 }
+
+// ---- several projects in one database, each with its own graph
+
+#[test]
+fn recovery_only_touches_stages_of_the_engines_own_project() {
+    for (name, file, make) in BACKENDS {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("workbench.db");
+        let backup = dir.path().join("backups");
+        let open_engine =
+            |project: &str, hook: Option<CrashPoint>| -> (StageEngine, Arc<dyn GraphStore>) {
+                let conn = open_with(
+                    &StoreFiles {
+                        db: &db,
+                        graph: None,
+                        backup_dir: &backup,
+                    },
+                    MIGRATIONS,
+                    "x",
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT OR IGNORE INTO projects (id, name, created_at) VALUES (?1, ?1, 1)",
+                    [project],
+                )
+                .unwrap();
+                let graph = make(&dir.path().join(format!("{project}-{file}")));
+                let mut engine = StageEngine::new(conn, graph.clone()).with_project(project);
+                if let Some(point) = hook {
+                    engine = engine.with_crash_hook(Arc::new(move |p| p == point));
+                }
+                (engine, graph)
+            };
+        {
+            // Project p2's process dies with its facts written.
+            let (b, b_graph) = open_engine("p2", Some(CrashPoint::AfterGraphWrite));
+            b.create_run("run-b", "p2", "journey:b", 1).unwrap();
+            b.start("run-b", STAGE, 2).unwrap();
+            assert!(b.complete("run-b", STAGE, &output(), 3).is_err());
+            assert_eq!(count(&b_graph, Status::Proposed), 3, "{name}");
+        }
+        // Project p1's engine starts up first and recovers. It must leave p2 alone.
+        let (a, _a_graph) = open_engine("p1", None);
+        a.create_run("run-a", "p1", "journey:a", 1).unwrap();
+        assert!(
+            a.recover(10).unwrap().is_empty(),
+            "{name}: p1 has nothing interrupted"
+        );
+        let (b, b_graph) = open_engine("p2", None);
+        assert_eq!(
+            b.status("run-b", STAGE).unwrap().status,
+            StageStatus::Running,
+            "{name}: p2's stage was not touched by p1's recovery"
+        );
+        // p2's own recovery then cleans up p2's graph.
+        assert_eq!(b.recover(11).unwrap().len(), 1, "{name}");
+        assert_eq!(count(&b_graph, Status::Proposed), 0, "{name}");
+        assert_eq!(
+            count(&b_graph, Status::Rejected),
+            3,
+            "{name}: the facts in p2's own graph were rejected"
+        );
+    }
+}
+
+#[test]
+fn an_engine_refuses_runs_that_belong_to_another_project() {
+    use pipeline::gate::{Decision, Gate, GateError, Role};
+    for (name, file, make) in BACKENDS {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("workbench.db");
+        let backup = dir.path().join("backups");
+        let open_engine = |project: &str| -> (StageEngine, Arc<dyn GraphStore>) {
+            let conn = open_with(
+                &StoreFiles {
+                    db: &db,
+                    graph: None,
+                    backup_dir: &backup,
+                },
+                MIGRATIONS,
+                "x",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT OR IGNORE INTO projects (id, name, created_at) VALUES (?1, ?1, 1)",
+                [project],
+            )
+            .unwrap();
+            let graph = make(&dir.path().join(format!("{project}-{file}")));
+            (
+                StageEngine::new(conn, graph.clone()).with_project(project),
+                graph,
+            )
+        };
+        let (a, a_graph) = open_engine("p1");
+        let (b, b_graph) = open_engine("p2");
+        a.create_run("run-a", "p1", "journey:a", 1).unwrap();
+        b.create_run("run-b", "p2", "journey:b", 1).unwrap();
+        // Both projects have a stage waiting for approval, with facts that share the same ids
+        // (graph ids are not project-scoped).
+        for (e, r) in [(&a, "run-a"), (&b, "run-b")] {
+            e.start(r, STAGE, 2).unwrap();
+            e.complete(r, STAGE, &output(), 3).unwrap();
+        }
+        let not_found = |r: Result<(), StageError>| matches!(r, Err(StageError::NotFound { .. }));
+        // Project p1's engine can neither see nor change p2's run.
+        assert!(
+            matches!(a.status("run-b", STAGE), Err(StageError::NotFound { .. })),
+            "{name}"
+        );
+        assert!(
+            matches!(a.stages("run-b"), Err(StageError::NotFound { .. })),
+            "{name}"
+        );
+        assert!(not_found(a.start("run-b", STAGE, 4)), "{name}: start");
+        assert!(not_found(a.fail("run-b", STAGE, "x", 4)), "{name}: fail");
+        assert!(not_found(a.approve("run-b", STAGE, 4)), "{name}: approve");
+        assert!(not_found(a.reject("run-b", STAGE, 4)), "{name}: reject");
+        assert!(
+            not_found(a.complete("run-b", STAGE, &output(), 4)),
+            "{name}: complete"
+        );
+        assert!(
+            matches!(
+                a.intent_keys("run-b", STAGE),
+                Err(StageError::NotFound { .. })
+            ),
+            "{name}"
+        );
+        // Nor create runs for another project.
+        assert!(
+            a.create_run("run-x", "p2", "journey:x", 5).is_err(),
+            "{name}: create_run for another project"
+        );
+        // The gate goes through the same engine.
+        let gate = Gate::new(Arc::new(a));
+        let err = gate
+            .decide(
+                "run-b",
+                STAGE,
+                &Decision::reject("Alex", Role::Sre, None),
+                6,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, GateError::Stage(StageError::NotFound { .. })),
+            "{name}: {err}"
+        );
+        // Nothing of p2's changed, and p1's own facts (same ids) were not touched through p2's run.
+        assert_eq!(
+            b.status("run-b", STAGE).unwrap().status,
+            StageStatus::AwaitingApproval,
+            "{name}"
+        );
+        assert_eq!(count(&b_graph, Status::Proposed), 3, "{name}");
+        assert_eq!(count(&a_graph, Status::Proposed), 3, "{name}");
+        assert_eq!(
+            count(&a_graph, Status::Rejected) + count(&b_graph, Status::Rejected),
+            0,
+            "{name}"
+        );
+    }
+}

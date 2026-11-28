@@ -1,0 +1,199 @@
+//! Where a project's data lives, and how the server reaches it.
+//!
+//! One operational database holds every project's runs, approvals and audit log; each project has
+//! its own graph file, because graph ids are not scoped to a project (R17). The data directory is
+//! `WORKBENCH_DATA_DIR` (default `./workbench-data`):
+//!
+//! ```text
+//! <data dir>/workbench.db
+//! <data dir>/projects/<project id>/graph.rl
+//! ```
+//!
+//! A project id comes from a URL, so it is checked before it can touch the file system: it must
+//! name a project already in the database, and use only letters, digits, `-` and `_`.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use graph::{DEFAULT_STORE_FILE, DefaultStore};
+use pipeline::gate::Gate;
+use pipeline::stage::{Recovered, StageEngine};
+use pipeline::store::{StoreFiles, open};
+use rusqlite::{Connection, OptionalExtension, params};
+
+#[derive(Debug)]
+pub enum WorkspaceError {
+    NoSuchProject(String),
+    NoRun(String),
+    Failed { context: String, message: String },
+}
+
+impl fmt::Display for WorkspaceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoSuchProject(id) => write!(f, "project `{id}` does not exist"),
+            Self::NoRun(id) => write!(f, "project `{id}` has no run yet"),
+            Self::Failed { context, message } => write!(f, "workspace: {context}: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for WorkspaceError {}
+
+fn failed(context: &str, e: impl fmt::Display) -> WorkspaceError {
+    WorkspaceError::Failed {
+        context: context.into(),
+        message: e.to_string(),
+    }
+}
+
+/// What the HTTP handlers need from the stored data: the gate of a project, and its current run.
+pub trait Workspace: Send + Sync {
+    fn project_gate(&self, project_id: &str) -> Result<(Arc<Gate>, String), WorkspaceError>;
+}
+
+/// A workspace with no projects: every project id is unknown.
+pub struct EmptyWorkspace;
+
+impl Workspace for EmptyWorkspace {
+    fn project_gate(&self, project_id: &str) -> Result<(Arc<Gate>, String), WorkspaceError> {
+        Err(WorkspaceError::NoSuchProject(project_id.to_owned()))
+    }
+}
+
+/// Projects stored on disk under a data directory.
+pub struct FsWorkspace {
+    dir: PathBuf,
+    db_path: PathBuf,
+    lookup: Mutex<Connection>,
+    gates: Mutex<HashMap<String, Arc<Gate>>>,
+}
+
+fn is_safe_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+impl FsWorkspace {
+    /// Open (creating if needed) the workspace in `dir`, migrating its database.
+    pub fn open(dir: &Path) -> Result<Self, WorkspaceError> {
+        std::fs::create_dir_all(dir).map_err(|e| failed("create the data directory", e))?;
+        let db_path = dir.join("workbench.db");
+        let backups = dir.join("backups");
+        let lookup = open(&StoreFiles {
+            db: &db_path,
+            graph: None,
+            backup_dir: &backups,
+        })
+        .map_err(|e| failed("open the database", e))?;
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            db_path,
+            lookup: Mutex::new(lookup),
+            gates: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+
+    fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, WorkspaceError> {
+        m.lock().map_err(|_| failed("lock", "mutex poisoned"))
+    }
+
+    fn project_exists(&self, id: &str) -> Result<bool, WorkspaceError> {
+        let conn = Self::lock(&self.lookup)?;
+        let found = conn
+            .query_row("SELECT 1 FROM projects WHERE id = ?1", params![id], |_| {
+                Ok(())
+            })
+            .optional()
+            .map_err(|e| failed("look up the project", e))?;
+        Ok(found.is_some())
+    }
+
+    /// The gate for a project, opening its graph file the first time.
+    pub fn project_gate_without_run(&self, project_id: &str) -> Result<Arc<Gate>, WorkspaceError> {
+        // Order matters: nothing from the URL touches the file system until it is a known project.
+        if !is_safe_id(project_id) || !self.project_exists(project_id)? {
+            return Err(WorkspaceError::NoSuchProject(project_id.to_owned()));
+        }
+        let mut gates = Self::lock(&self.gates)?;
+        if let Some(gate) = gates.get(project_id) {
+            return Ok(gate.clone());
+        }
+        let folder = self.dir.join("projects").join(project_id);
+        std::fs::create_dir_all(&folder).map_err(|e| failed("create the project folder", e))?;
+        let graph = DefaultStore::open(&folder.join(DEFAULT_STORE_FILE))
+            .map_err(|e| failed("open the project graph", e))?;
+        let backups = self.dir.join("backups");
+        let conn = open(&StoreFiles {
+            db: &self.db_path,
+            graph: None,
+            backup_dir: &backups,
+        })
+        .map_err(|e| failed("open the database", e))?;
+        let gate = Arc::new(Gate::new(Arc::new(
+            StageEngine::new(conn, Arc::new(graph)).with_project(project_id),
+        )));
+        gates.insert(project_id.to_owned(), gate.clone());
+        Ok(gate)
+    }
+
+    fn current_run(&self, project_id: &str) -> Result<String, WorkspaceError> {
+        let conn = Self::lock(&self.lookup)?;
+        conn.query_row(
+            "SELECT id FROM runs WHERE project_id = ?1 ORDER BY started_at DESC, id DESC LIMIT 1",
+            params![project_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| failed("find the current run", e))?
+        .ok_or_else(|| WorkspaceError::NoRun(project_id.to_owned()))
+    }
+
+    /// Call once at startup, before listening: every stage left `running` by a crash is failed and
+    /// every interrupted approval is finished (see `StageEngine::recover`).
+    pub fn recover_all(&self, now: i64) -> Result<Vec<(String, Recovered)>, WorkspaceError> {
+        let ids: Vec<String> = {
+            let conn = Self::lock(&self.lookup)?;
+            let mut stmt = conn
+                .prepare("SELECT id FROM projects ORDER BY id")
+                .map_err(|e| failed("list projects", e))?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| failed("list projects", e))?;
+            rows.collect::<Result<_, _>>()
+                .map_err(|e| failed("list projects", e))?
+        };
+        let mut out = Vec::new();
+        for id in ids {
+            if !is_safe_id(&id) {
+                continue; // not a project this workspace can open
+            }
+            let gate = self.project_gate_without_run(&id)?;
+            for r in gate
+                .engine()
+                .recover(now)
+                .map_err(|e| failed("recover stages", e))?
+            {
+                out.push((id.clone(), r));
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Workspace for FsWorkspace {
+    fn project_gate(&self, project_id: &str) -> Result<(Arc<Gate>, String), WorkspaceError> {
+        let gate = self.project_gate_without_run(project_id)?;
+        let run = self.current_run(project_id)?;
+        Ok((gate, run))
+    }
+}

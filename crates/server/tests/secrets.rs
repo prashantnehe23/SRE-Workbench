@@ -194,14 +194,23 @@ async fn the_app_as_main_builds_it_knows_the_configured_keys() {
         "MISTRAL_API_KEY" => Some(MISTRAL_KEY.to_owned()),
         _ => None,
     });
-    let (status, _, body) = body_of(server::build_app(&keys), &format!("/api/{MISTRAL_KEY}")).await;
+    let (status, _, body) = body_of(
+        server::build_app(&keys, Arc::new(server::workspace::EmptyWorkspace)),
+        &format!("/api/{MISTRAL_KEY}"),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_no_secrets(&body);
     // And `main` really uses it, not the key-blind `app()`.
     let main = include_str!("../src/main.rs");
+    // `main` builds the app through `startup`, which builds it with the configured keys.
     assert!(
-        main.contains("server::build_app("),
-        "main must build the app with the configured keys"
+        main.contains("server::startup(&data_dir, keys,"),
+        "main must start the app with the configured keys"
+    );
+    assert!(
+        include_str!("../src/lib.rs").contains("build_app(keys, workspace)"),
+        "startup must build the app with the configured keys"
     );
     assert!(
         !main.contains("server::app("),

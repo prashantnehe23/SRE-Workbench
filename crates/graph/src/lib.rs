@@ -26,3 +26,10 @@ pub type DefaultStore = relate_store::RelateGraph;
 /// See the `relate` variant.
 #[cfg(not(feature = "relate"))]
 pub type DefaultStore = sqlite::SqliteGraph;
+
+/// The file name [`DefaultStore`] uses inside a project's folder.
+#[cfg(feature = "relate")]
+pub const DEFAULT_STORE_FILE: &str = "graph.rl";
+/// See the `relate` variant.
+#[cfg(not(feature = "relate"))]
+pub const DEFAULT_STORE_FILE: &str = "graph.sqlite";
