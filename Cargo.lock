@@ -2559,9 +2559,11 @@ dependencies = [
 name = "telemetry"
 version = "0.1.0"
 dependencies = [
+ "core",
  "pipeline",
  "rusqlite",
  "serde_json",
+ "serde_yaml_ng",
  "tempfile",
 ]
 
