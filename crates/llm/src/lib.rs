@@ -5,6 +5,7 @@
 //! (R12); the provider call takes that type, never `&str`.
 
 pub mod config;
+pub mod data;
 pub mod meter;
 pub mod openai;
 pub mod price;

@@ -220,11 +220,12 @@ pub fn run_structured(
 
     let mut repair = request.clone();
     repair.user = redactor.redact_text(&format!(
-        "{}\n\nYour previous answer did not match the required JSON Schema and was discarded.\n\
-         Validation errors: {first_error}\nPrevious answer:\n{}\n\
-         Answer again with corrected JSON only.",
+        "{}\n\nYour previous answer did not match the required JSON Schema and was discarded. \
+         {}\n{}\n{}\nAnswer again with corrected JSON only.",
         request.user.as_str(),
-        first.content.as_str()
+        crate::data::NOTICE,
+        crate::data::wrap("validation_errors", &first_error),
+        crate::data::wrap("previous_answer", first.content.as_str()),
     ));
     let second = provider
         .chat(&repair)
