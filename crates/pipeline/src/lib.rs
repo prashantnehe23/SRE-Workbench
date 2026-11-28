@@ -1,1 +1,2 @@
-//! The `pipeline` crate. Populated by later stories.
+//! Pipeline engine: operational store, stage state machine, gates (later stories).
+pub mod store;

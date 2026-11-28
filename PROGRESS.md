@@ -7,7 +7,7 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S0.1 | Workspace and build | Must | Foundations | done | Library of package `core` is `sre_core`. `make check` runs `npm ci` (needs network on a fresh clone). |
 | S0.2 | Domain types and fact envelope | Must | Foundations | done | Envelope nested under `envelope`; ids are natural-key strings. R2 (only the validator sets `verified`) is not enforced by types yet: `status` is a public field, to be enforced in S2.x. Tenet, ComponentKind, CallMode and EvidenceLocator variants to be confirmed by S6.1, S7.1, S3.4. |
 | S0.3 | Graph store: Relate spike and fallback | Must | Foundations | done | Relate 1.4.0 passed all five spike criteria and is the default; SQLite + petgraph kept, passes the same suite. See docs/adr/0001-graph-store.md. Open risks: crash durability, scale, release timings. R2 is not enforced by the store. |
-| S0.4 | Operational store | Must | Foundations | todo | |
+| S0.4 | Operational store | Must | Foundations | done | Lives in `pipeline::store` (no `store` crate in the layout). Layering risk: `llm`, `telemetry` and `ingest` need these tables but `pipeline` will depend on `llm`, so they must take a `rusqlite::Connection` rather than depend on `pipeline`, or the store moves to a leaf crate (decide by S3.2). `open()` is not yet called by any binary. Migration tests build v1 from the live SQL, so editing 0001 in place would not be caught. |
 | S0.5 | HTTP API contract and server shell | Must | Foundations | todo | |
 | S0.6 | UI shell | Must | D | todo | |
 | S0.7 | Golden fixture | Must | Foundations | todo | |
