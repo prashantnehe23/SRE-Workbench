@@ -121,6 +121,8 @@ pub enum StageError {
     BadOutput { reason: String },
     /// A simulated crash (tests only).
     Crashed(CrashPoint),
+    /// More output was offered to a stage that is not running.
+    NotRunning { stage: Stage, status: StageStatus },
 }
 
 impl StageError {
@@ -155,6 +157,12 @@ impl fmt::Display for StageError {
             Self::Db { context, message } => write!(f, "stage store: {context}: {message}"),
             Self::BadOutput { reason } => write!(f, "invalid stage output: {reason}"),
             Self::Crashed(p) => write!(f, "simulated crash at {p:?}"),
+            Self::NotRunning { stage, status } => write!(
+                f,
+                "stage {} is {} and takes no more output; only a running stage can",
+                stage_str(*stage),
+                status.as_str()
+            ),
         }
     }
 }
@@ -234,6 +242,37 @@ impl Intent {
                 })
                 .collect(),
         }
+    }
+
+    /// What was recorded before (if anything) plus `add`, each fact once.
+    fn merged(existing: Option<&str>, add: Self) -> Result<Self, StageError> {
+        let mut out = match existing {
+            Some(text) => serde_json::from_str::<Self>(text).map_err(|e| StageError::Db {
+                context: "read write intent".into(),
+                message: e.to_string(),
+            })?,
+            None => Self {
+                nodes: Vec::new(),
+                edges: Vec::new(),
+            },
+        };
+        let have_nodes: std::collections::HashSet<String> = out.nodes.iter().cloned().collect();
+        for n in add.nodes {
+            if !have_nodes.contains(&n) {
+                out.nodes.push(n);
+            }
+        }
+        let have_edges: std::collections::HashSet<(String, String, String)> = out
+            .edges
+            .iter()
+            .map(|e| (e.kind.clone(), e.from.clone(), e.to.clone()))
+            .collect();
+        for e in add.edges {
+            if !have_edges.contains(&(e.kind.clone(), e.from.clone(), e.to.clone())) {
+                out.edges.push(e);
+            }
+        }
+        Ok(out)
     }
 
     fn keys(&self) -> Result<Vec<FactKey>, StageError> {
@@ -551,7 +590,81 @@ impl StageEngine {
         reason: &str,
         now: i64,
     ) -> Result<(), StageError> {
+        // A stage that fails leaves no partial output: whatever it appended is rejected first (the
+        // state change is checked first so an illegal `fail` touches nothing).
+        let row = self.row(run_id, stage)?;
+        next_status(row.status, Event::Fail).map_err(|e| e.at(stage))?;
+        self.reject_facts(row.output_json.as_deref())?;
         self.apply(run_id, stage, Event::Fail, now, Some(reason))
+    }
+
+    /// Write more of a running stage's output. A stage that has to read its own earlier output
+    /// (the code stage's model reads what the extractor found, once the validator has checked it)
+    /// writes in steps: `append`, validate, `append`, then [`complete`](Self::complete). Every step
+    /// is recorded in the write intent, so a crash, a failure, a rejection or an approval covers
+    /// everything written so far. The same rules apply as for `complete`: facts must be `proposed`
+    /// and stamped with this stage (R2), otherwise nothing of this batch is written and the stage
+    /// fails as `invalid_output`.
+    pub fn append(
+        &self,
+        run_id: &str,
+        stage: Stage,
+        output: &Batch,
+        now: i64,
+    ) -> Result<(), StageError> {
+        let row = self.row(run_id, stage)?;
+        if row.status != StageStatus::Running {
+            return Err(StageError::NotRunning {
+                stage,
+                status: row.status,
+            });
+        }
+        if let Err(reason) = check_output(stage, output) {
+            self.reject_facts(row.output_json.as_deref())?;
+            self.apply(
+                run_id,
+                stage,
+                Event::Fail,
+                now,
+                Some(&format!("invalid_output: {reason}")),
+            )?;
+            return Err(StageError::BadOutput { reason });
+        }
+        let merged = serde_json::to_string(&Intent::merged(
+            row.output_json.as_deref(),
+            Intent::of(output),
+        )?)
+        .map_err(|e| StageError::Db {
+            context: "write intent".into(),
+            message: e.to_string(),
+        })?;
+        {
+            let conn = self.conn()?;
+            let changed = conn
+                .execute(
+                    "UPDATE stage_runs SET output_json = ?3 WHERE run_id = ?1 AND stage = ?2 AND status = 'running'",
+                    params![run_id, stage_str(stage), merged],
+                )
+                .map_err(db("record write intent"))?;
+            if changed != 1 {
+                return Err(StageError::Db {
+                    context: "record write intent".into(),
+                    message: "the stage is no longer running".into(),
+                });
+            }
+        }
+        if let Err(e) = self.graph.upsert_batch(output) {
+            let _ = self.reject_facts(Some(&merged));
+            self.apply(
+                run_id,
+                stage,
+                Event::Fail,
+                now,
+                Some(&format!("graph_write_failed: {e}")),
+            )?;
+            return Err(e.into());
+        }
+        Ok(())
     }
 
     /// `awaiting_approval` to `approved`.
@@ -660,6 +773,7 @@ impl StageEngine {
         next_status(row.status, Event::Complete).map_err(|e| e.at(stage))?;
 
         if let Err(reason) = check_output(stage, output) {
+            self.reject_facts(row.output_json.as_deref())?;
             self.apply(
                 run_id,
                 stage,
@@ -671,7 +785,11 @@ impl StageEngine {
         }
 
         // Record what is about to be written, so a crash can be cleaned up.
-        let intent = serde_json::to_string(&Intent::of(output)).map_err(|e| StageError::Db {
+        let intent = serde_json::to_string(&Intent::merged(
+            row.output_json.as_deref(),
+            Intent::of(output),
+        )?)
+        .map_err(|e| StageError::Db {
             context: "write intent".into(),
             message: e.to_string(),
         })?;
@@ -694,6 +812,7 @@ impl StageEngine {
         }
 
         if let Err(e) = self.graph.upsert_batch(output) {
+            let _ = self.reject_facts(Some(&intent));
             self.apply(
                 run_id,
                 stage,

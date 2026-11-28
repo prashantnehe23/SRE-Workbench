@@ -953,3 +953,164 @@ fn an_engine_refuses_runs_that_belong_to_another_project() {
         );
     }
 }
+
+// ---- writing a stage's output in steps (S4.3)
+
+fn extra() -> Batch {
+    Batch {
+        nodes: vec![svc("c")],
+        edges: vec![],
+    }
+}
+
+#[test]
+fn a_running_stage_can_write_its_output_in_steps_and_all_of_it_is_covered() {
+    each_backend(|name, w| {
+        let (engine, graph) = w.open(None);
+        new_run(&engine);
+        engine.start(RUN, STAGE, 2).unwrap();
+        engine.append(RUN, STAGE, &output(), 3).unwrap();
+        // Still running; the first step's facts are in the graph, proposed.
+        assert_eq!(
+            engine.status(RUN, STAGE).unwrap().status,
+            StageStatus::Running,
+            "{name}"
+        );
+        assert_eq!(count(&graph, Status::Proposed), 3, "{name}");
+        engine.complete(RUN, STAGE, &extra(), 4).unwrap();
+        assert_eq!(
+            engine.status(RUN, STAGE).unwrap().status,
+            StageStatus::AwaitingApproval,
+            "{name}"
+        );
+        // The intent holds every step, once.
+        assert_eq!(engine.intent_keys(RUN, STAGE).unwrap().len(), 4, "{name}");
+        engine.approve(RUN, STAGE, 5).unwrap();
+        assert_eq!(
+            count(&graph, Status::Approved),
+            0,
+            "approve_facts is the gate's job, not the engine's: {name}"
+        );
+    });
+}
+
+#[test]
+fn rejecting_a_stage_that_wrote_in_steps_rejects_every_step() {
+    each_backend(|name, w| {
+        let (engine, graph) = w.open(None);
+        new_run(&engine);
+        engine.start(RUN, STAGE, 2).unwrap();
+        engine.append(RUN, STAGE, &output(), 3).unwrap();
+        engine.complete(RUN, STAGE, &extra(), 4).unwrap();
+        engine.reject(RUN, STAGE, 5).unwrap();
+        assert_eq!(count(&graph, Status::Rejected), 4, "{name}");
+        assert_eq!(count(&graph, Status::Proposed), 0, "{name}");
+    });
+}
+
+#[test]
+fn only_a_running_stage_takes_more_output() {
+    each_backend(|name, w| {
+        let (engine, _graph) = w.open(None);
+        new_run(&engine);
+        // Pending.
+        assert!(
+            matches!(
+                engine.append(RUN, STAGE, &output(), 2),
+                Err(StageError::NotRunning {
+                    status: StageStatus::Pending,
+                    ..
+                })
+            ),
+            "{name}"
+        );
+        engine.start(RUN, STAGE, 2).unwrap();
+        engine.complete(RUN, STAGE, &output(), 3).unwrap();
+        // Awaiting approval.
+        assert!(
+            matches!(
+                engine.append(RUN, STAGE, &extra(), 4),
+                Err(StageError::NotRunning {
+                    status: StageStatus::AwaitingApproval,
+                    ..
+                })
+            ),
+            "{name}"
+        );
+    });
+}
+
+#[test]
+fn output_that_breaks_the_rules_fails_the_stage_and_rejects_what_it_had_already_written() {
+    each_backend(|name, w| {
+        let (engine, graph) = w.open(None);
+        new_run(&engine);
+        engine.start(RUN, STAGE, 2).unwrap();
+        engine.append(RUN, STAGE, &output(), 3).unwrap();
+        // A fact another stage owns, in the second step.
+        let mut bad = extra();
+        bad.nodes[0].body["envelope"]["stage"] = serde_json::json!("code");
+        let err = engine.append(RUN, STAGE, &bad, 4).unwrap_err();
+        assert!(matches!(err, StageError::BadOutput { .. }), "{name}: {err}");
+        let state = engine.status(RUN, STAGE).unwrap();
+        assert_eq!(state.status, StageStatus::Failed, "{name}");
+        assert!(
+            state.failure_reason.unwrap().starts_with("invalid_output"),
+            "{name}"
+        );
+        assert_eq!(
+            count(&graph, Status::Proposed),
+            0,
+            "no partial output: {name}"
+        );
+        assert_eq!(count(&graph, Status::Rejected), 3, "{name}");
+    });
+}
+
+#[test]
+fn a_stage_that_fails_between_steps_leaves_no_live_facts_and_can_be_run_again() {
+    each_backend(|name, w| {
+        let (engine, graph) = w.open(None);
+        new_run(&engine);
+        engine.start(RUN, STAGE, 2).unwrap();
+        engine.append(RUN, STAGE, &output(), 3).unwrap();
+        engine.fail(RUN, STAGE, "cost_cap", 4).unwrap();
+        assert_eq!(count(&graph, Status::Proposed), 0, "{name}");
+        assert_eq!(count(&graph, Status::Rejected), 3, "{name}");
+        // Resume: the same facts are written again (R18) and the stage can complete and be approved.
+        engine.start(RUN, STAGE, 5).unwrap();
+        engine.append(RUN, STAGE, &output(), 6).unwrap();
+        engine.complete(RUN, STAGE, &extra(), 7).unwrap();
+        assert_eq!(count(&graph, Status::Proposed), 4, "{name}");
+        assert_eq!(count(&graph, Status::Rejected), 0, "{name}");
+        assert_eq!(
+            engine.intent_keys(RUN, STAGE).unwrap().len(),
+            4,
+            "the old intent does not linger: {name}"
+        );
+    });
+}
+
+#[test]
+fn a_crash_after_an_appended_step_is_cleaned_up_on_restart() {
+    each_backend(|name, w| {
+        {
+            let (engine, graph) = w.open(None);
+            new_run(&engine);
+            engine.start(RUN, STAGE, 2).unwrap();
+            engine.append(RUN, STAGE, &output(), 3).unwrap();
+            assert_eq!(count(&graph, Status::Proposed), 3, "{name}");
+            // The process dies here: no complete, no fail.
+        }
+        let (engine, graph) = w.open(None);
+        let recovered = engine.recover(10).unwrap();
+        assert_eq!(recovered.len(), 1, "{name}");
+        assert_eq!(
+            engine.status(RUN, STAGE).unwrap().status,
+            StageStatus::Failed,
+            "{name}"
+        );
+        assert_eq!(count(&graph, Status::Proposed), 0, "{name}");
+        assert_eq!(count(&graph, Status::Rejected), 3, "{name}");
+    });
+}

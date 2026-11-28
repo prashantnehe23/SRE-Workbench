@@ -183,24 +183,35 @@ fn droppable(kind: NodeKind) -> bool {
     )
 }
 
-/// Build the prompt for `req.stage` from the journey's readable facts.
-pub fn build(req: &ContextRequest<'_>) -> Result<Context, ContextError> {
-    // 1. Readable facts only (R4), then narrow to the journey (R10).
-    let readable = readable_facts(req.graph)?;
-    let scope = req.graph.subgraph(req.journey)?;
+/// The journey's readable facts: those a later stage may read (verified or approved, R4) that are
+/// in the journey's subgraph (R10). A `proposed` or `rejected` fact is not here even if it sits in
+/// that subgraph. Everything that builds a prompt from the graph starts here.
+pub fn journey_facts(graph: &dyn GraphStore, journey: &Id) -> Result<Vec<StoredFact>, GraphError> {
+    let readable = readable_facts(graph)?;
+    let scope = graph.subgraph(journey)?;
     let scope_nodes: BTreeSet<&Id> = scope.nodes.iter().map(|n| &n.id).collect();
     let scope_edges: BTreeSet<EdgeKey> = scope.edges.iter().map(EdgeRecord::key).collect();
+    Ok(readable
+        .into_iter()
+        .filter(|f| match f {
+            StoredFact::Node(n) => scope_nodes.contains(&n.id),
+            StoredFact::Edge(e) => scope_edges.contains(&e.key()),
+        })
+        .collect())
+}
 
+/// Build the prompt for `req.stage` from the journey's readable facts.
+pub fn build(req: &ContextRequest<'_>) -> Result<Context, ContextError> {
+    // 1. Readable facts only (R4), narrowed to the journey (R10).
     let mut nodes: BTreeMap<String, Item> = BTreeMap::new();
     let mut edges: Vec<(EdgeKey, String)> = vec![];
     let mut edge_records: Vec<EdgeRecord> = vec![];
-    for fact in readable {
+    for fact in journey_facts(req.graph, req.journey)? {
         match fact {
-            StoredFact::Node(n) if scope_nodes.contains(&n.id) => {
+            StoredFact::Node(n) => {
                 nodes.insert(n.id.as_str().to_owned(), node_item(&n));
             }
-            StoredFact::Edge(e) if scope_edges.contains(&e.key()) => edge_records.push(e),
-            _ => {}
+            StoredFact::Edge(e) => edge_records.push(e),
         }
     }
     if !nodes.contains_key(req.journey.as_str()) {

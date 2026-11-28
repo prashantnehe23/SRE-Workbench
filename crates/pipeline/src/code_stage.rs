@@ -189,7 +189,7 @@ pub fn extract_repo(repo: &Path, scan: &RepoScan) -> Result<Extracted, CodeStage
 }
 
 /// A short stable hash (FNV-1a), for ids that must tell apart text that sanitising would merge.
-fn short_hash(s: &str) -> String {
+pub(crate) fn short_hash(s: &str) -> String {
     let mut h: u32 = 0x811c_9dc5;
     for b in s.bytes() {
         h ^= u32::from(b);
@@ -200,7 +200,7 @@ fn short_hash(s: &str) -> String {
 
 /// `raw` as an id part: unusual characters become `_`, and if that changed anything a hash of the
 /// original is added so `GET /a/b` and `GET /a_b` stay distinct.
-fn safe(raw: &str) -> String {
+pub(crate) fn safe(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
         .map(|c| {
