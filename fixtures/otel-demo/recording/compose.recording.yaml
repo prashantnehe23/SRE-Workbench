@@ -1,0 +1,11 @@
+# Overrides applied on top of the demo's own compose files while recording (S0.7).
+# Paths are relative to the demo repository folder (fixtures/otel-demo/repo).
+services:
+  otel-collector:
+    volumes:
+      # The file exporter writes here; the folder is git-ignored raw output.
+      - ../recording/out:/recording
+  load-generator:
+    environment:
+      # Plain HTTP shoppers only: browser sessions add heavy Playwright traffic and no new services.
+      - LOCUST_BROWSER_TRAFFIC_ENABLED=false

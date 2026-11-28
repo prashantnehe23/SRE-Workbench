@@ -1,0 +1,12 @@
+# Collector "extras" layer used while recording the S0.7 trace fixture.
+# It adds a file exporter that writes every trace batch as one OTLP JSON object per line.
+# The collector replaces arrays instead of appending, so the demo's own exporters
+# (debug, span_metrics) are repeated here; span_metrics must stay.
+exporters:
+  file/recording:
+    path: /recording/traces.jsonl
+
+service:
+  pipelines:
+    traces:
+      exporters: [debug, span_metrics, file/recording]

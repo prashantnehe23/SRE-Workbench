@@ -958,6 +958,10 @@ dependencies = [
 [[package]]
 name = "ingest"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "serde_yaml_ng",
+]
 
 [[package]]
 name = "itoa"
