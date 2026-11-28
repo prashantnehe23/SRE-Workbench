@@ -445,6 +445,7 @@ dependencies = [
 name = "core"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "schemars",
  "serde",
  "serde_json",
@@ -1127,6 +1128,9 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 [[package]]
 name = "llm"
 version = "0.1.0"
+dependencies = [
+ "core",
+]
 
 [[package]]
 name = "lock_api"
@@ -2097,8 +2101,10 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "core",
  "http-body-util",
  "jsonschema",
+ "llm",
  "rust-embed",
  "serde",
  "serde_json",

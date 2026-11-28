@@ -47,6 +47,16 @@ impl ApiError {
         Self::new(StatusCode::FORBIDDEN, code, message, Value::Null)
     }
 
+    /// A response was withheld because it could not be shown to be free of secrets (R12).
+    pub fn unsafe_response(message: &str) -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "unsafe_response",
+            message,
+            Value::Null,
+        )
+    }
+
     /// The route is in the contract but its epic has not built it yet.
     pub fn not_implemented(operation_id: &str) -> Self {
         Self::new(

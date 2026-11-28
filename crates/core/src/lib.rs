@@ -10,6 +10,7 @@ mod edges;
 mod envelope;
 mod error;
 mod nodes;
+pub mod redact;
 pub mod schema;
 
 pub use edges::{

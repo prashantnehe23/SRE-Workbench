@@ -14,6 +14,7 @@ name = "sre_core"
 workspace = true
 
 [dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl", "perf"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 

@@ -576,3 +576,45 @@ fn an_sli_with_no_good_event_conditions_is_not_valid_against_the_api_schema() {
         "a percentile operator was accepted"
     );
 }
+
+/// R12: nothing in the API can carry a key or other secret to the browser.
+#[test]
+fn no_schema_has_a_field_that_could_hold_a_secret() {
+    fn names(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::Object(props)) = m.get("properties") {
+                    out.extend(props.keys().cloned());
+                }
+                m.values().for_each(|v| names(v, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| names(v, out)),
+            _ => {}
+        }
+    }
+    let doc = doc();
+    let mut fields = Vec::new();
+    names(&doc["components"]["schemas"], &mut fields);
+    assert!(fields.len() > 100);
+    for f in fields {
+        let lower = f.to_lowercase();
+        let secretish = [
+            "api_key",
+            "apikey",
+            "secret",
+            "password",
+            "passwd",
+            "credential",
+            "authorization",
+            "bearer",
+            "private_key",
+            "access_key",
+        ]
+        .iter()
+        .any(|w| lower.contains(w));
+        assert!(
+            !secretish,
+            "schema field `{f}` looks like it could carry a secret"
+        );
+    }
+}

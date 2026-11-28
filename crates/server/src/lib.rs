@@ -4,18 +4,23 @@
 
 mod error;
 mod guard;
+pub mod logging;
+mod protect;
 mod routes;
 pub mod ui;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::http::{Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, MethodRouter};
+use sre_core::redact::Redactor;
 use tokio::net::TcpListener;
 
 pub use error::{ApiError, ServerError};
+pub use protect::protect;
 pub use routes::{ROUTES, Route};
 
 /// Default listen address: loopback only (R19).
@@ -78,9 +83,21 @@ async fn fallback(method: Method, uri: Uri) -> Response {
     }
 }
 
-/// Build the application router: every route in [`ROUTES`] (all answering 501 `not_implemented`
+/// Build the application router with the built-in redaction patterns only (no known keys): for
+/// tests. The server runs [`build_app`]. Every route in [`ROUTES`] (all answering 501 `not_implemented`
 /// until its epic builds it), the embedded UI, and JSON errors for everything else.
 pub fn app() -> Router {
+    app_with(Arc::new(Redactor::standard()))
+}
+
+/// The application as `main` runs it: its redactor knows the configured keys, so none can leave in a
+/// response. Prefer this to [`app`], which only knows the built-in patterns.
+pub fn build_app(keys: &llm::config::ProviderKeys) -> Router {
+    app_with(Arc::new(keys.redactor()))
+}
+
+/// [`app`] with a redactor that also knows the configured keys, so none can leave in a response.
+pub fn app_with(redactor: Arc<Redactor>) -> Router {
     let mut by_path: std::collections::BTreeMap<&str, MethodRouter> =
         std::collections::BTreeMap::new();
     for route in ROUTES {
@@ -94,10 +111,10 @@ pub fn app() -> Router {
     for (path, method_router) in by_path {
         router = router.route(path, method_router);
     }
-    router
+    let router = router
         .method_not_allowed_fallback(|method: Method, uri: Uri| async move {
             ApiError::method_not_allowed(&method, uri.path()).into_response()
         })
-        .fallback(fallback)
-        .layer(axum::middleware::from_fn(guard::guard))
+        .fallback(fallback);
+    protect(router, redactor).layer(axum::middleware::from_fn(guard::guard))
 }
