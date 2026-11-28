@@ -57,8 +57,18 @@ async fn fallback(method: Method, uri: Uri) -> Response {
         "" => "index.html",
         other => other,
     };
-    match ui::asset(name) {
-        Some(asset) => (
+    let found = ui::asset(name).map(|asset| (name, asset)).or_else(|| {
+        // The UI routes on the client, so a reload or a shared link to a screen such as
+        // `/stages/fmea` must serve the app. Only extension-less paths qualify: a missing `.js`
+        // or `.ico` is a real 404, so a bad asset URL is not hidden behind the app.
+        let last = name.rsplit('/').next().unwrap_or(name);
+        (!last.contains('.'))
+            .then(|| ui::asset("index.html"))
+            .flatten()
+            .map(|asset| ("index.html", asset))
+    });
+    match found {
+        Some((_, asset)) => (
             StatusCode::OK,
             [(axum::http::header::CONTENT_TYPE, asset.mime)],
             asset.bytes,
