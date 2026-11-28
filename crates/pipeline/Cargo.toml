@@ -18,3 +18,4 @@ sre-core = { package = "core", path = "../core" }
 
 [dev-dependencies]
 tempfile = "3"
+jsonschema = { version = "0.63", default-features = false }
