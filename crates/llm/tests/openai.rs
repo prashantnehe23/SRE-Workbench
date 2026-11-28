@@ -236,3 +236,28 @@ fn a_redirect_is_not_followed() {
     );
     assert_eq!(mock.requests().len(), 1);
 }
+
+#[test]
+fn a_provider_without_schema_support_gets_json_mode() {
+    use llm::openai::Structured;
+    let k = keys();
+    let mock = Mock::start(vec![Reply::Json(200, completion("{}", 1, 1))]);
+    let a = OpenAiCompatible::new(
+        Profile::openai()
+            .with_base_url(&mock.base_url)
+            .with_structured(Structured::JsonMode),
+        k.key(ProviderId::OpenAi).unwrap().clone(),
+        k.redactor(),
+    );
+    assert!(!a.supports_json_schema());
+    let req = request(&k).with_schema(OutputSchema::new(
+        "a",
+        serde_json::json!({"type": "object"}),
+    ));
+    a.chat(&req).unwrap();
+    let body: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).unwrap();
+    assert_eq!(
+        body["response_format"],
+        serde_json::json!({"type": "json_object"})
+    );
+}

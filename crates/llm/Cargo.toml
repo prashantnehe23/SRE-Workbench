@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 sre-core = { package = "core", path = "../core" }
 serde = { version = "1", features = ["derive"] }
+jsonschema = { version = "0.63", default-features = false }
 serde_json = "1"
 ureq = { version = "3", features = ["json"] }
 

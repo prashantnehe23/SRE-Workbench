@@ -8,3 +8,4 @@ pub mod config;
 pub mod openai;
 pub mod provider;
 pub mod select;
+pub mod structured;
