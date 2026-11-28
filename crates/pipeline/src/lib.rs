@@ -5,3 +5,4 @@ pub mod metering;
 pub mod skills;
 pub mod stage;
 pub mod store;
+pub mod validator;
