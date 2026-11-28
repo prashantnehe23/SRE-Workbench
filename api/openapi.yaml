@@ -437,7 +437,6 @@ paths:
       operationId: getTopology
       summary: The service graph, with conflicts between sources
       tags: [graph]
-      x-status: contract-only
       responses:
         "200":
           description: Services and call edges with their facts.

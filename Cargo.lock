@@ -2391,6 +2391,7 @@ dependencies = [
  "core",
  "graph",
  "http-body-util",
+ "ingest",
  "jsonschema",
  "llm",
  "pipeline",

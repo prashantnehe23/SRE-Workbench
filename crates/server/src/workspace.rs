@@ -49,9 +49,27 @@ fn failed(context: &str, e: impl fmt::Display) -> WorkspaceError {
     }
 }
 
-/// What the HTTP handlers need from the stored data: the gate of a project, and its current run.
+/// An unresolved disagreement between sources, as stored in `conflicts` (R5). The two facts are
+/// written `edge:KIND|from|to` or `node:<id>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConflictRow {
+    pub id: String,
+    pub winning_fact: String,
+    pub losing_fact: String,
+    pub reason: String,
+}
+
+/// What the HTTP handlers need from the stored data: the gate of a project and its current run,
+/// its graph, and its open conflicts.
 pub trait Workspace: Send + Sync {
     fn project_gate(&self, project_id: &str) -> Result<(Arc<Gate>, String), WorkspaceError>;
+
+    /// The project's graph store.
+    fn project_graph(&self, project_id: &str)
+    -> Result<Arc<dyn graph::GraphStore>, WorkspaceError>;
+
+    /// The project's conflicts that nobody has resolved yet.
+    fn project_conflicts(&self, project_id: &str) -> Result<Vec<ConflictRow>, WorkspaceError>;
 }
 
 /// A workspace with no projects: every project id is unknown.
@@ -59,6 +77,17 @@ pub struct EmptyWorkspace;
 
 impl Workspace for EmptyWorkspace {
     fn project_gate(&self, project_id: &str) -> Result<(Arc<Gate>, String), WorkspaceError> {
+        Err(WorkspaceError::NoSuchProject(project_id.to_owned()))
+    }
+
+    fn project_graph(
+        &self,
+        project_id: &str,
+    ) -> Result<Arc<dyn graph::GraphStore>, WorkspaceError> {
+        Err(WorkspaceError::NoSuchProject(project_id.to_owned()))
+    }
+
+    fn project_conflicts(&self, project_id: &str) -> Result<Vec<ConflictRow>, WorkspaceError> {
         Err(WorkspaceError::NoSuchProject(project_id.to_owned()))
     }
 }
@@ -195,5 +224,42 @@ impl Workspace for FsWorkspace {
         let gate = self.project_gate_without_run(project_id)?;
         let run = self.current_run(project_id)?;
         Ok((gate, run))
+    }
+
+    fn project_graph(
+        &self,
+        project_id: &str,
+    ) -> Result<Arc<dyn graph::GraphStore>, WorkspaceError> {
+        Ok(self
+            .project_gate_without_run(project_id)?
+            .engine()
+            .graph()
+            .clone())
+    }
+
+    fn project_conflicts(&self, project_id: &str) -> Result<Vec<ConflictRow>, WorkspaceError> {
+        // Same rule as the gate: nothing from the URL is used until it is a known project.
+        if !is_safe_id(project_id) || !self.project_exists(project_id)? {
+            return Err(WorkspaceError::NoSuchProject(project_id.to_owned()));
+        }
+        let conn = Self::lock(&self.lookup)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, winning_fact, losing_fact, reason FROM conflicts \
+                 WHERE project_id = ?1 AND resolved_at IS NULL ORDER BY id",
+            )
+            .map_err(|e| failed("list conflicts", e))?;
+        let rows = stmt
+            .query_map(params![project_id], |r| {
+                Ok(ConflictRow {
+                    id: r.get(0)?,
+                    winning_fact: r.get(1)?,
+                    losing_fact: r.get(2)?,
+                    reason: r.get(3)?,
+                })
+            })
+            .map_err(|e| failed("list conflicts", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| failed("list conflicts", e))
     }
 }

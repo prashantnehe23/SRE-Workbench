@@ -1,42 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { createApiClient } from "./api/client";
-import type { ApiError, Project, StageState } from "./api/types";
+import type { Project, StageState } from "./api/types";
+import { type Load, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
-
-type Load<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "error"; error: ApiError };
-
-function asApiError(error: unknown, fallback: string): ApiError {
-  if (error && typeof error === "object" && "code" in error && "message" in error) {
-    return error as ApiError;
-  }
-  return { code: "request_failed", message: fallback, detail: null };
-}
-
-function useLoad<T>(key: string | null, load: () => Promise<T>): Load<T> {
-  const [result, setResult] = useState<{ key: string | null; load: Load<T> }>({ key, load: { state: "loading" } });
-  useEffect(() => {
-    if (key === null) return;
-    let current = true;
-    load().then(
-      (value) => current && setResult({ key, load: { state: "ready", value } }),
-      (error: unknown) =>
-        current && setResult({ key, load: { state: "error", error: asApiError(error, "The request failed.") } }),
-    );
-    return () => {
-      current = false;
-    };
-    // `load` is rebuilt every render; the key says when the data is really different.
-  }, [key]);
-  return result.key === key ? result.load : { state: "loading" };
-}
-
-/** Run an API call and turn an error response into a thrown, typed error. */
-async function ok<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
-  const { data, error, response } = await call;
-  if (data !== undefined && response.ok) return data;
-  throw asApiError(error, `The server answered ${response.status}.`);
-}
+import { TopologyView } from "./topology/TopologyView";
 
 /** Always rendered (R8). `undefined` means the UI does not know, which it must not present as
  *  "no synthetic data". */
@@ -162,7 +130,9 @@ export default function App() {
       <div className="body">
         <StageNav route={route} stages={stages} navigate={navigate} />
         <main>
-          {route.stage ? (
+          {route.stage === "topology" && route.projectId ? (
+            <TopologyView api={api} projectId={route.projectId} />
+          ) : route.stage ? (
             <>
               <h2>{STAGE_LABELS[route.stage]}</h2>
               <p>The screen for this stage is built with its epic.</p>

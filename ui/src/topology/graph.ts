@@ -1,0 +1,131 @@
+// The Cytoscape.js drawing of the service graph. Kept apart from the React view so the view can be
+// tested without a canvas.
+import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
+import type { Selection } from "./model";
+
+export interface GraphHandle {
+  destroy(): void;
+  /** Highlight a node or edge (an evidence selection highlights nothing). */
+  select(selection: Selection): void;
+  /** The Cytoscape instance, for tests. */
+  cy: Core;
+}
+
+/** The page's own colours, so labels read in light and dark mode alike. */
+export interface Theme {
+  text: string;
+  background: string;
+}
+
+/** Read the colours the page is using now. */
+export function currentTheme(container: HTMLElement): Theme {
+  return {
+    text: getComputedStyle(container).color || "#1b1f24",
+    background: getComputedStyle(document.body).backgroundColor || "#ffffff",
+  };
+}
+
+/** The drawing's styles. Mid-tone colours read on a light and a dark page; label colours follow the page. */
+export function stylesheet(theme: Theme, large: boolean): cytoscape.StylesheetJson {
+  const textColor = theme.text;
+  return [
+    {
+      selector: "node",
+      style: {
+        label: "data(label)",
+        "font-size": 11,
+        color: textColor,
+        "text-valign": "bottom",
+        "text-margin-y": 4,
+        "background-color": "#3b82c4",
+        "border-width": 2,
+        "border-color": "#1c4f80",
+        width: 22,
+        height: 22,
+      },
+    },
+    // A service only a manifest declares is drawn hollow-ish and dashed: nobody has observed it.
+    { selector: "node.source-manifest", style: { "background-color": "#b7a46a", "border-style": "dashed", "border-color": "#7a6a2f" } },
+    {
+      selector: "edge",
+      style: {
+        width: 2,
+        "line-color": "#7c8794",
+        "target-arrow-color": "#7c8794",
+        "target-arrow-shape": "triangle",
+        // Curved edges are nicer but cost much more to draw; past this size straight ones keep the
+        // screen quick (S3.6: 200 nodes in under 2 s).
+        "curve-style": large ? "straight" : "bezier",
+        label: "data(label)",
+        "font-size": 9,
+        color: textColor,
+        "text-background-color": theme.background,
+        "text-background-opacity": 0.8,
+        "text-background-padding": "1px",
+      },
+    },
+    // Synchronous: a solid line. Asynchronous: dashed, with a different arrow head and the word.
+    { selector: "edge.sync", style: { "line-style": "solid" } },
+    { selector: "edge.async", style: { "line-style": "dashed", "line-dash-pattern": [8, 5], "target-arrow-shape": "triangle-backcurve" } },
+    // Declared-only is a modifier: it fades the edge and, for a synchronous one, dots the line. It
+    // must never take the dashes off an asynchronous edge, which is how async is told from sync.
+    { selector: "edge.declared-only", style: { opacity: 0.6 } },
+    { selector: "edge.sync.declared-only", style: { "line-style": "dotted" } },
+    { selector: "edge.conflicted", style: { width: 5, "line-color": "#d9822b", "target-arrow-color": "#d9822b" } },
+    { selector: ":selected", style: { "border-width": 4, "border-color": "#0b5cad", "overlay-opacity": 0.15, "overlay-color": "#0b5cad" } },
+  ];
+}
+
+/** The force layout, tuned: enough iterations to untangle a few hundred services, few enough to be quick. */
+export const LAYOUT = {
+  name: "cose",
+  animate: false,
+  randomize: true,
+  numIter: 250,
+  nodeRepulsion: () => 40000,
+  idealEdgeLength: () => 140,
+  nodeOverlap: 20,
+} as const;
+
+/** Draw the graph in `container`. Throws if the browser cannot draw it (no canvas). */
+export function drawGraph(
+  container: HTMLElement,
+  elements: ElementDefinition[],
+  onSelect: (selection: Selection) => void,
+): GraphHandle {
+  performance.mark("topology-draw-start");
+  const large = elements.length > 150;
+  const cy = cytoscape({
+    container,
+    elements,
+    style: stylesheet(currentTheme(container), large),
+    layout: { ...LAYOUT },
+    minZoom: 0.2,
+    maxZoom: 3,
+    // Scrolling the page must not be hijacked by the graph.
+    userZoomingEnabled: false,
+  });
+  // Follow the page when the colour scheme changes.
+  const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  const restyle = () => cy.style(stylesheet(currentTheme(container), large));
+  media?.addEventListener("change", restyle);
+  performance.mark("topology-draw-end");
+  performance.measure("topology-draw", "topology-draw-start", "topology-draw-end");
+  // Tapping the empty canvas clears the selection.
+  cy.on("tap", (event) => {
+    if (event.target === cy) onSelect(null);
+  });
+  cy.on("tap", "node", (event) => onSelect({ type: "node", id: event.target.id() }));
+  cy.on("tap", "edge", (event) => onSelect({ type: "edge", id: event.target.id() }));
+  return {
+    cy,
+    destroy: () => {
+      media?.removeEventListener("change", restyle);
+      cy.destroy();
+    },
+    select: (selection) => {
+      cy.elements().unselect();
+      if (selection && selection.type !== "evidence") cy.getElementById(selection.id).select();
+    },
+  };
+}

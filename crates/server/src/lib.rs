@@ -9,6 +9,7 @@ pub mod otlp;
 mod protect;
 mod routes;
 mod stages;
+mod topology;
 pub mod ui;
 pub mod workspace;
 
@@ -129,6 +130,7 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
         let router = match operation_id {
             "approveStage" => router.on(method, stages::approve),
             "rejectStage" => router.on(method, stages::reject),
+            "getTopology" => router.on(method, topology::get),
             _ => router.on(method, move || async move {
                 ApiError::not_implemented(operation_id).into_response()
             }),
