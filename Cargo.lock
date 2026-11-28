@@ -1620,11 +1620,13 @@ version = "0.1.0"
 dependencies = [
  "core",
  "graph",
+ "ingest",
  "jsonschema",
  "llm",
  "rusqlite",
  "serde",
  "serde_json",
+ "telemetry",
  "tempfile",
 ]
 
