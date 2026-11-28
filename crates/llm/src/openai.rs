@@ -39,6 +39,16 @@ impl Profile {
         }
     }
 
+    /// Mistral's chat-completions API: same wire format, its own endpoint, and `max_tokens`.
+    pub fn mistral() -> Self {
+        Self {
+            id: ProviderId::Mistral,
+            base_url: "https://api.mistral.ai/v1".into(),
+            structured: Structured::JsonSchema,
+            max_tokens_field: "max_tokens",
+        }
+    }
+
     #[must_use]
     pub fn with_base_url(mut self, url: &str) -> Self {
         self.base_url = url.to_owned();

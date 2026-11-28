@@ -5,12 +5,15 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
 use sre_core::redact::Redactor;
 
 /// The model providers the workbench can talk to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ProviderId {
+    #[serde(rename = "openai")]
     OpenAi,
+    #[serde(rename = "mistral")]
     Mistral,
 }
 
