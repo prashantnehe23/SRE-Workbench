@@ -9,8 +9,29 @@ fn schemas_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas")
 }
 
+/// Sort object keys recursively (arrays keep their order). Another crate in the workspace may
+/// enable serde_json's `preserve_order` through Cargo feature unification, which changes key
+/// order but not content; sorting makes the committed files independent of that.
+fn canonical(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(
+                entries
+                    .into_iter()
+                    .map(|(k, v)| (k, canonical(v)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(canonical).collect()),
+        other => other,
+    }
+}
+
 fn render(schema: &serde_json::Value) -> String {
-    let mut text = serde_json::to_string_pretty(schema).unwrap();
+    let mut text = serde_json::to_string_pretty(&canonical(schema.clone())).unwrap();
     text.push('\n');
     text
 }
