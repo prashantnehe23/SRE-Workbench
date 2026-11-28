@@ -102,7 +102,7 @@ struct Row {
 }
 
 fn shorten(s: &str) -> String {
-    s.chars().take(40).collect()
+    s.chars().take(16).collect()
 }
 
 fn all_zero(s: &str) -> bool {

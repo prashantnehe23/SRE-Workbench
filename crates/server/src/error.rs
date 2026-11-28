@@ -113,6 +113,8 @@ pub enum ServerError {
         addr: SocketAddr,
         message: String,
     },
+    /// Anything else that stopped the server or the receiver from starting or running.
+    Other(String),
 }
 
 impl fmt::Display for ServerError {
@@ -123,6 +125,7 @@ impl fmt::Display for ServerError {
                 "refusing to listen on {addr}: the workbench only listens on loopback (127.0.0.1 or ::1)"
             ),
             Self::Bind { addr, message } => write!(f, "cannot bind {addr}: {message}"),
+            Self::Other(message) => f.write_str(message),
         }
     }
 }

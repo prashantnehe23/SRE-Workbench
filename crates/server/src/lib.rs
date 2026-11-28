@@ -5,6 +5,7 @@
 mod error;
 mod guard;
 pub mod logging;
+pub mod otlp;
 mod protect;
 mod routes;
 mod stages;

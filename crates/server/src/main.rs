@@ -21,7 +21,7 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(log: &Logger, keys: &ProviderKeys) -> Result<(), Box<dyn std::error::Error>> {
+async fn run(log: &Arc<Logger>, keys: &ProviderKeys) -> Result<(), Box<dyn std::error::Error>> {
     for provider in ProviderId::ALL {
         match keys.key(provider) {
             Ok(_) => log.info(format!(
@@ -46,6 +46,7 @@ async fn run(log: &Logger, keys: &ProviderKeys) -> Result<(), Box<dyn std::error
             stage.stage, stage.run_id
         ));
     }
+    start_otlp_receiver(log, &data_dir);
     let listener = server::bind(server::DEFAULT_ADDR).await?;
     log.info(format!(
         "SRE Workbench listening on http://{}",
@@ -53,4 +54,47 @@ async fn run(log: &Logger, keys: &ProviderKeys) -> Result<(), Box<dyn std::error
     ));
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Start the OTLP/HTTP receiver beside the API (S3.3). `WORKBENCH_OTLP_ADDR` changes the address
+/// (it must be loopback) and `off` disables it. A receiver that cannot start (the port is often
+/// taken by a collector on the same machine) is a warning, not a reason to stop the workbench.
+fn start_otlp_receiver(log: &Arc<Logger>, data_dir: &std::path::Path) {
+    let setting = std::env::var("WORKBENCH_OTLP_ADDR").ok();
+    let addr = match setting.as_deref().map(str::trim) {
+        Some("off") => {
+            log.info("OTLP receiver is off (WORKBENCH_OTLP_ADDR=off)");
+            return;
+        }
+        Some(text) if !text.is_empty() => match text.parse() {
+            Ok(addr) => addr,
+            Err(e) => {
+                log.warn(format!("WORKBENCH_OTLP_ADDR `{text}` is not an address ({e}); OTLP receiver not started"));
+                return;
+            }
+        },
+        _ => server::otlp::DEFAULT_OTLP_ADDR,
+    };
+    let sink = match server::otlp::DbSpanSink::open(data_dir) {
+        Ok(sink) => Arc::new(sink),
+        Err(e) => {
+            log.warn(format!("OTLP receiver not started: {e}"));
+            return;
+        }
+    };
+    let log = log.clone();
+    tokio::spawn(async move {
+        // Say it is listening only once it is.
+        match server::bind(addr).await {
+            Ok(listener) => {
+                log.info(format!(
+                    "OTLP/HTTP (JSON) receiver on http://{addr}/v1/traces"
+                ));
+                if let Err(e) = axum::serve(listener, server::otlp::otlp_app(sink)).await {
+                    log.warn(format!("OTLP receiver stopped: {e}"));
+                }
+            }
+            Err(e) => log.warn(format!("OTLP receiver not started: {e}")),
+        }
+    });
 }
