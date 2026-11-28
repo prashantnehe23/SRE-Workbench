@@ -580,3 +580,34 @@ fn what_was_dropped_is_recorded_in_the_audit_log() {
     assert_eq!(n, 1);
     assert!(after.contains("service:ads") && after.contains("token_budget"));
 }
+
+#[test]
+fn the_request_that_would_reach_a_model_carries_no_key_or_pem() {
+    // S0.8 carry-forward: capture the outgoing request with the replay provider and check it.
+    use llm::config::ProviderId;
+    use llm::provider::{ChatRequest, Provider};
+    use llm::replay::ReplayProvider;
+    let g = G::new("g.sqlite", sqlite);
+    let j = world(&g);
+    g.service(
+        &id("step:pay"),
+        &format!("leaky {KEY}"),
+        0.7,
+        Status::Approved,
+    );
+    let redactor = Redactor::standard().with_secret(KEY);
+    let pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END PRIVATE KEY-----";
+    let mut req = request(&g, &j, &redactor, DEFAULT_BUDGET_TOKENS);
+    let inputs = [("notes", pem)];
+    req.inputs = &inputs;
+    let ctx = build(&req).unwrap();
+    let dir = TempDir::new().unwrap();
+    let replay = ReplayProvider::new(dir.path(), ProviderId::OpenAi);
+    let _ = replay.chat(&ChatRequest::new("m", ctx.system.clone(), ctx.user.clone()));
+    let sent = replay.requests();
+    assert_eq!(sent.len(), 1);
+    let body = format!("{}\n{}", sent[0].system, sent[0].user);
+    assert!(!body.contains(KEY));
+    assert!(!body.contains("MIIEvQIBADANBgkq"));
+    assert!(body.contains("leaky"));
+}

@@ -6,6 +6,7 @@
 use std::fmt;
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sre_core::redact::RedactedText;
 
 use crate::config::ProviderId;
@@ -60,6 +61,28 @@ impl ChatRequest {
     }
 }
 
+impl ChatRequest {
+    /// A stable hash of everything that determines the answer: model, both prompts and the schema.
+    /// Replay keys recorded responses by this (S2.10). It leaves out the provider, so one
+    /// recording serves any provider profile.
+    pub fn fingerprint(&self) -> String {
+        let canonical = serde_json::json!({
+            "model": self.model,
+            "system": self.system.as_str(),
+            "user": self.user.as_str(),
+            "schema_name": self.schema.as_ref().map(|s| s.name.as_str()),
+            "schema": self.schema.as_ref().map(|s| &s.schema),
+        });
+        // Written here with keys sorted, not with `Value`'s own writer: whether that sorts keys
+        // depends on a serde_json feature (`preserve_order`) that another crate in the workspace
+        // turns on, and a recording must match in every build.
+        let mut text = String::new();
+        write_canonical(&canonical, &mut text);
+        let digest = Sha256::digest(text.as_bytes());
+        digest.iter().map(|b| format!("{b:02x}")).collect()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, serde::Deserialize)]
 pub struct Usage {
     pub input_tokens: u64,
@@ -94,6 +117,11 @@ pub enum ProviderError {
     UnknownPrice(String),
     /// The call could not be recorded or the spend could not be read; no further calls are made.
     Metering(String),
+    /// Live calls are switched off (`WORKBENCH_NO_LIVE_LLM=1`) and the target is not loopback;
+    /// nothing was sent.
+    LiveCallBlocked { url: String },
+    /// Replay has no recording for this request. It never falls back to a live call.
+    NoRecording { fingerprint: String },
 }
 
 impl fmt::Display for ProviderError {
@@ -115,6 +143,14 @@ impl fmt::Display for ProviderError {
                 "cost cap reached: USD {spent:.4} spent of USD {cap:.2}; raise the cap to continue"
             ),
             Self::UnknownPrice(m) | Self::Metering(m) => f.write_str(m),
+            Self::LiveCallBlocked { url } => write!(
+                f,
+                "live model calls are switched off (WORKBENCH_NO_LIVE_LLM=1) and {url} is not a loopback address"
+            ),
+            Self::NoRecording { fingerprint } => write!(
+                f,
+                "no recorded response for request {fingerprint}; record it once with WORKBENCH_RECORD_LLM=1"
+            ),
         }
     }
 }
@@ -134,6 +170,8 @@ impl ProviderError {
             Self::CostCap { .. } => "cost_cap",
             Self::UnknownPrice(_) => "unknown_price",
             Self::Metering(_) => "metering_error",
+            Self::LiveCallBlocked { .. } => "live_blocked",
+            Self::NoRecording { .. } => "no_recording",
         }
     }
 }
@@ -153,4 +191,35 @@ pub trait Provider: Send + Sync {
     /// providers ignore it. Structured output uses it to mark a call `schema_invalid`, `repair_ok`
     /// and so on, once the answer has been checked.
     fn annotate_last_call(&self, _outcome: &str) {}
+}
+
+/// JSON text with object keys in sorted order, whatever order the `Value` holds them in.
+fn write_canonical(v: &serde_json::Value, out: &mut String) {
+    match v {
+        serde_json::Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, k) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::Value::String(k.clone()).to_string());
+                out.push(':');
+                write_canonical(&map[k], out);
+            }
+            out.push('}');
+        }
+        serde_json::Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(']');
+        }
+        other => out.push_str(&other.to_string()),
+    }
 }

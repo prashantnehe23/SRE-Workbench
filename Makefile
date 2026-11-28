@@ -1,6 +1,8 @@
 # `make check` must pass before any story is `done`. Any failing step stops it
 # with a non-zero exit.
 export PATH := $(HOME)/.cargo/bin:$(PATH)
+# S2.10: tests never make a live model call. Adapters refuse any non-loopback target under this.
+export WORKBENCH_NO_LIVE_LLM := 1
 # make looks up commands with the PATH it started with, so resolve cargo explicitly.
 CARGO := $(or $(shell command -v cargo 2>/dev/null),$(HOME)/.cargo/bin/cargo)
 

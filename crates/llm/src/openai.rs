@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sre_core::redact::Redactor;
 
 use crate::config::{ProviderId, Secret};
+use crate::live;
 use crate::provider::{ChatRequest, ChatResponse, Provider, ProviderError, Usage};
 
 /// How a provider takes structured output.
@@ -73,6 +74,7 @@ pub struct OpenAiCompatible {
     retries: u32,
     backoff: Duration,
     sleeper: Sleeper,
+    live_disabled: bool,
 }
 
 impl OpenAiCompatible {
@@ -87,6 +89,7 @@ impl OpenAiCompatible {
             retries: 2,
             backoff: Duration::from_secs(1),
             sleeper: Arc::new(std::thread::sleep),
+            live_disabled: live::live_calls_disabled(),
         }
     }
 
@@ -106,6 +109,13 @@ impl OpenAiCompatible {
     ) -> Self {
         self.backoff = base;
         self.sleeper = Arc::new(sleeper);
+        self
+    }
+
+    /// Refuse (or allow) targets that are not loopback. Defaults to `WORKBENCH_NO_LIVE_LLM`.
+    #[must_use]
+    pub fn with_live_disabled(mut self, disabled: bool) -> Self {
+        self.live_disabled = disabled;
         self
     }
 
@@ -222,6 +232,7 @@ impl Provider for OpenAiCompatible {
 
     fn chat(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         let url = self.url();
+        live::check_target(self.live_disabled, &url)?;
         let body = self.body(request);
         let mut last = ProviderError::Timeout;
         for attempt in 0..=self.retries {
