@@ -9,13 +9,13 @@ use sre_core::redact::Redactor;
 
 /// The model providers the workbench can talk to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Provider {
+pub enum ProviderId {
     OpenAi,
     Mistral,
 }
 
-impl Provider {
-    pub const ALL: [Provider; 2] = [Provider::OpenAi, Provider::Mistral];
+impl ProviderId {
+    pub const ALL: [ProviderId; 2] = [ProviderId::OpenAi, ProviderId::Mistral];
 
     /// The environment variable that holds this provider's key.
     pub fn env_var(self) -> &'static str {
@@ -55,7 +55,7 @@ impl fmt::Debug for Secret {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
     MissingKey {
-        provider: Provider,
+        provider: ProviderId,
         variable: &'static str,
     },
 }
@@ -78,15 +78,15 @@ impl std::error::Error for ConfigError {}
 
 /// The configured provider keys.
 pub struct ProviderKeys {
-    keys: Vec<(Provider, Secret)>,
+    keys: Vec<(ProviderId, Secret)>,
 }
 
 impl ProviderKeys {
     /// Read the keys through `lookup`, which is asked for exactly the variables in
-    /// [`Provider::env_var`]. Production passes `|name| std::env::var(name).ok()`. A blank value
+    /// [`ProviderId::env_var`]. Production passes `|name| std::env::var(name).ok()`. A blank value
     /// counts as not set, and surrounding whitespace is trimmed.
     pub fn from_env(lookup: impl Fn(&str) -> Option<String>) -> Self {
-        let keys = Provider::ALL
+        let keys = ProviderId::ALL
             .into_iter()
             .filter_map(|provider| {
                 let value = lookup(provider.env_var())?;
@@ -98,7 +98,7 @@ impl ProviderKeys {
     }
 
     /// The key for `provider`, or an error that names the variable to set.
-    pub fn key(&self, provider: Provider) -> Result<&Secret, ConfigError> {
+    pub fn key(&self, provider: ProviderId) -> Result<&Secret, ConfigError> {
         self.keys
             .iter()
             .find(|(p, _)| *p == provider)
@@ -110,7 +110,7 @@ impl ProviderKeys {
     }
 
     /// Which providers have a key. Never the keys themselves.
-    pub fn configured(&self) -> Vec<Provider> {
+    pub fn configured(&self) -> Vec<ProviderId> {
         self.keys.iter().map(|(p, _)| *p).collect()
     }
 

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use llm::config::{Provider, ProviderKeys};
+use llm::config::{ProviderId, ProviderKeys};
 use server::logging::{Logger, install_panic_hook};
 
 #[tokio::main]
@@ -22,7 +22,7 @@ async fn main() -> ExitCode {
 }
 
 async fn run(log: &Logger, keys: &ProviderKeys) -> Result<(), Box<dyn std::error::Error>> {
-    for provider in Provider::ALL {
+    for provider in ProviderId::ALL {
         match keys.key(provider) {
             Ok(_) => log.info(format!(
                 "{} key found in {}",

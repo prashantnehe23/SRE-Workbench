@@ -1,6 +1,9 @@
-//! Model gateway. S0.8 adds provider configuration; the provider trait and adapters come with S2.3.
+//! Model gateway: provider configuration (S0.8), the provider trait and adapters (S2.3, S2.4),
+//! structured output and repair (S2.5), metering and cost cap (S2.6), record and replay (S2.10).
 //!
-//! Text sent to a model must be `sre_core::redact::RedactedText`, which only a `Redactor` can make
-//! (R12). The provider call added in S2.3 must take that type, not `&str`.
+//! Text sent to a model is `sre_core::redact::RedactedText`, which only a `Redactor` can make
+//! (R12); the provider call takes that type, never `&str`.
 
 pub mod config;
+pub mod openai;
+pub mod provider;
