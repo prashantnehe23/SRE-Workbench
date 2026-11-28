@@ -64,6 +64,15 @@ pub struct ComposeService {
     pub name: String,
     pub file: String,
     pub environment: Vec<EnvVar>,
+    /// The `build` section, if the service has one.
+    pub build: Option<Build>,
+}
+
+/// A compose `build` section. Either field may hold an unresolved `${VARIABLE}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Build {
+    pub context: Option<String>,
+    pub dockerfile: Option<String>,
 }
 
 /// One environment entry, with the file that declared it.
@@ -140,10 +149,23 @@ pub fn parse_compose(text: &str, file: &str) -> Result<ComposeFile, ManifestErro
             }
             _ => {}
         }
+        // `build: ./dir` or `build: {context, dockerfile}`.
+        let build = match body.get("build") {
+            Some(Value::String(context)) => Some(Build {
+                context: Some(context.clone()),
+                dockerfile: None,
+            }),
+            Some(b @ Value::Mapping(_)) => Some(Build {
+                context: b.get("context").and_then(scalar),
+                dockerfile: b.get("dockerfile").and_then(scalar),
+            }),
+            _ => None,
+        };
         out.push(ComposeService {
             name: name.to_owned(),
             file: file.to_owned(),
             environment,
+            build,
         });
     }
     Ok(ComposeFile {

@@ -43,6 +43,15 @@ impl fmt::Display for RedactedText {
     }
 }
 
+/// Where a secret sits in a piece of text. It holds no part of the secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecretSpan {
+    pub start: usize,
+    pub end: usize,
+    /// `api-key`, `private-key`, `token` or `secret`.
+    pub kind: &'static str,
+}
+
 struct Rule {
     pattern: Regex,
     replacement: &'static str,
@@ -141,6 +150,44 @@ impl Redactor {
                 .into_owned();
         }
         out
+    }
+
+    /// Where secrets are in `text`, without changing it: byte ranges and a short kind (`api-key`,
+    /// `private-key`, `token`, `secret`). Every built-in pattern and every known secret is matched
+    /// against the original text, so ranges may overlap. The secret itself is never returned (R12).
+    pub fn locate(&self, text: &str) -> Vec<SecretSpan> {
+        let mut spans = Vec::new();
+        for secret in &self.exact {
+            for (start, _) in text.match_indices(secret.as_str()) {
+                spans.push(SecretSpan {
+                    start,
+                    end: start + secret.len(),
+                    kind: "secret",
+                });
+            }
+        }
+        for rule in rules() {
+            let kind = rule
+                .replacement
+                .split("[REDACTED:")
+                .nth(1)
+                .and_then(|r| r.split(']').next())
+                .unwrap_or("secret");
+            for m in rule.pattern.find_iter(text) {
+                spans.push(SecretSpan {
+                    start: m.start(),
+                    end: m.end(),
+                    kind: match kind {
+                        "private-key" => "private-key",
+                        "api-key" => "api-key",
+                        "token" => "token",
+                        _ => "secret",
+                    },
+                });
+            }
+        }
+        spans.sort_by_key(|s| (s.start, s.end));
+        spans
     }
 
     /// Redact text destined for a model. The result is the only kind of text a model call accepts.

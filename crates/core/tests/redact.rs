@@ -236,3 +236,35 @@ fn short_passwords_and_passwords_with_punctuation_are_removed() {
         "a password is required here"
     );
 }
+
+#[test]
+fn locate_finds_where_secrets_are_without_returning_them() {
+    let text = format!("a = 1\nkey: {OPENAI_KEY}\n{PEM}\nend");
+    let spans = Redactor::standard().locate(&text);
+    let kinds: Vec<&str> = spans.iter().map(|s| s.kind).collect();
+    assert!(
+        kinds.contains(&"api-key") && kinds.contains(&"private-key"),
+        "{kinds:?}"
+    );
+    // Each span covers the secret in the original text.
+    let key = spans.iter().find(|s| s.kind == "api-key").unwrap();
+    assert!(text[key.start..key.end].contains("FAKEFAKE"));
+    let pem = spans.iter().find(|s| s.kind == "private-key").unwrap();
+    assert!(text[pem.start..pem.end].starts_with("-----BEGIN RSA PRIVATE KEY"));
+    // Clean text has none, and a registered key with no recognisable shape is found too.
+    assert!(
+        Redactor::standard()
+            .locate("fn main() { println!(\"hi\"); }")
+            .is_empty()
+    );
+    let found = Redactor::standard()
+        .with_secret(MISTRAL_KEY)
+        .locate(&format!("x {MISTRAL_KEY} y"));
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        &format!("x {MISTRAL_KEY} y")[found[0].start..found[0].end],
+        MISTRAL_KEY
+    );
+    // The output type carries ranges and kinds only.
+    assert!(!format!("{spans:?}").contains("FAKEFAKEFAKE"));
+}
