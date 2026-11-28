@@ -698,6 +698,16 @@ export interface components {
             name: string;
             body: components["schemas"]["FailureMode"];
         };
+        RuleNode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rule";
+            id: string;
+            name: string;
+            body: components["schemas"]["Rule"];
+        };
         SliNode: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -728,7 +738,7 @@ export interface components {
             name: string;
             body: components["schemas"]["Evidence"];
         };
-        FactNode: components["schemas"]["JourneyNode"] | components["schemas"]["StepNode"] | components["schemas"]["ServiceNode"] | components["schemas"]["ComponentNode"] | components["schemas"]["ExternalDependencyNode"] | components["schemas"]["FailureModeNode"] | components["schemas"]["SliNode"] | components["schemas"]["SloNode"] | components["schemas"]["EvidenceNode"];
+        FactNode: components["schemas"]["JourneyNode"] | components["schemas"]["StepNode"] | components["schemas"]["ServiceNode"] | components["schemas"]["ComponentNode"] | components["schemas"]["ExternalDependencyNode"] | components["schemas"]["FailureModeNode"] | components["schemas"]["RuleNode"] | components["schemas"]["SliNode"] | components["schemas"]["SloNode"] | components["schemas"]["EvidenceNode"];
         TraversesEdge: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -1160,7 +1170,11 @@ export interface components {
          * @enum {string}
          */
         CallMode: "sync" | "async";
-        /** @description Service CALLS Service (or ExternalDependency). */
+        /**
+         * @description Service CALLS Service (or ExternalDependency). The topology stage writes these. The code stage
+         *     also writes `Component CALLS Service` from an outbound call's component to the service it calls,
+         *     carrying the call's timeout and retries; those start at a component id, not a service id.
+         */
         Calls: {
             /**
              * Format: uint64
@@ -1315,6 +1329,21 @@ export interface components {
             from: components["schemas"]["Id"];
             to: components["schemas"]["Id"];
         };
+        /**
+         * @description A behaviour of a component that matters when something fails: "an error from the charge call is
+         *     returned to the caller", "the email call times out after one second and the failure is only
+         *     logged". Extracted from code (S4.2) or proposed from it and checked against it (S4.3).
+         */
+        Rule: {
+            component_id: components["schemas"]["Id"];
+            envelope: components["schemas"]["FactEnvelope"];
+            id: components["schemas"]["Id"];
+            kind: components["schemas"]["RuleKind"];
+            /** @description The rule in a sentence a reviewer can check against the cited code. */
+            statement: string;
+        };
+        /** @description What a rule is about. */
+        RuleKind: ("timeout" | "retry" | "fallback" | "business") | "error_handling";
         /** @description A single value in a condition. */
         Scalar: boolean | number | string;
         Service: {

@@ -136,7 +136,7 @@ describe("the topology screen", () => {
     drawn.calls[0]?.onSelect({ type: "edge", id: "CALLS|service:checkout|service:kafka" });
     await screen.findByRole("region", { name: "Facts: checkout → kafka" });
     expect(screen.getByText(/Declared, not observed/)).toBeTruthy();
-    expect(drawn.selected.at(-1)).toEqual({ type: "edge", id: "CALLS|service:checkout|service:kafka" });
+    await waitFor(() => expect(drawn.selected.at(-1)).toEqual({ type: "edge", id: "CALLS|service:checkout|service:kafka" }));
   });
 
   it("still shows the lists, with a reason, when the graph cannot be drawn", async () => {

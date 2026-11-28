@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+analysis = { path = "../analysis" }
 graph = { path = "../graph" }
 ingest = { path = "../ingest" }
 llm = { path = "../llm" }

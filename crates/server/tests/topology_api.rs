@@ -224,3 +224,53 @@ async fn an_empty_project_has_an_empty_topology_and_an_unknown_one_is_404() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let _ = &f.dir;
 }
+
+#[tokio::test]
+async fn a_call_that_starts_at_a_component_is_not_part_of_the_service_graph() {
+    use graph::{Batch, EdgeKind, EdgeRecord, NodeKind, NodeRecord};
+    use sre_core::{
+        CallMode, Calls, Component, ComponentKind, Confidence, EvidenceRef, FactEnvelope, Source,
+    };
+    let f = fx();
+    run_stage_on_fixture(&f);
+    let (_, before) = get(&f.app, "/api/projects/p1/graph/topology").await;
+    let env = FactEnvelope::new(
+        Source::Code,
+        Confidence::new(0.9).unwrap(),
+        EvidenceRef::new("evidence:x").unwrap(),
+        sre_core::Stage::Code,
+        Timestamp(NOW),
+    );
+    let cid = Id::new("component:checkout.call.payment.Charge").unwrap();
+    let component = Component {
+        id: cid.clone(),
+        service_id: Id::new("service:checkout").unwrap(),
+        name: "c".into(),
+        kind: ComponentKind::SynchronousCall,
+        envelope: env.clone(),
+    };
+    let calls = Calls {
+        from: cid.clone(),
+        to: Id::new("service:payment").unwrap(),
+        protocol: "grpc".into(),
+        mode: CallMode::Sync,
+        call_count: None,
+        timeout_ms: Some(1000),
+        retries: None,
+        envelope: env,
+    };
+    f.ws.project_gate_without_run("p1")
+        .unwrap()
+        .engine()
+        .graph()
+        .upsert_batch(&Batch {
+            nodes: vec![NodeRecord::new(NodeKind::Component, &cid, &component).unwrap()],
+            edges: vec![EdgeRecord::new(EdgeKind::Calls, &cid, &calls.to.clone(), &calls).unwrap()],
+        })
+        .unwrap();
+    let (_, after) = get(&f.app, "/api/projects/p1/graph/topology").await;
+    assert_eq!(
+        before["edges"], after["edges"],
+        "the component's call must not appear as a service edge"
+    );
+}

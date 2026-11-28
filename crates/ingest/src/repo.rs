@@ -313,6 +313,15 @@ struct Walked {
     unscanned: BTreeSet<(String, &'static str)>,
 }
 
+/// Whether tracked files in the checkout differ from `HEAD` right now. Checked again just before
+/// source is read, because the working tree can change after a scan.
+pub fn is_dirty(repo: &Path) -> Result<bool, RepoError> {
+    Ok(
+        git(repo, &["status", "--porcelain", "--untracked-files=no"])?
+            .is_some_and(|s| !s.is_empty()),
+    )
+}
+
 /// Scan the checkout at `repo` against the services of `compose`.
 pub fn scan(repo: &Path, compose: &[ComposeFile]) -> Result<RepoScan, RepoError> {
     if !repo.is_dir() {

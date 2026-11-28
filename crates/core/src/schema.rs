@@ -13,6 +13,7 @@ pub fn all() -> Vec<(&'static str, Schema)> {
         ("Component", schema_for!(Component)),
         ("ExternalDependency", schema_for!(ExternalDependency)),
         ("FailureMode", schema_for!(FailureMode)),
+        ("Rule", schema_for!(Rule)),
         ("Sli", schema_for!(Sli)),
         ("Slo", schema_for!(Slo)),
         ("Evidence", schema_for!(Evidence)),

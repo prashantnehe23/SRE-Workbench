@@ -25,6 +25,20 @@ describe("the model", () => {
   });
 });
 
+describe("component-level calls", () => {
+  it("are not listed or drawn as service calls", () => {
+    const t = topology();
+    t.edges.push({
+      ...call("checkout", "payment"),
+      id: "CALLS|component:checkout.call.payment.Charge|service:payment",
+      from: "component:checkout.call.payment.Charge",
+    });
+    const m = toModel(t);
+    expect(m.calls).toHaveLength(2);
+    expect(m.calls.some((c) => c.from.startsWith("component:"))).toBe(false);
+  });
+});
+
 describe("the drawn elements", () => {
   it("makes sync and async edges differ in class and in label, not only in colour", () => {
     const els = toElements(toModel(topology()));

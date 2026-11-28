@@ -62,7 +62,9 @@ pub enum CallMode {
     Async,
 }
 
-/// Service CALLS Service (or ExternalDependency).
+/// Service CALLS Service (or ExternalDependency). The topology stage writes these. The code stage
+/// also writes `Component CALLS Service` from an outbound call's component to the service it calls,
+/// carrying the call's timeout and retries; those start at a component id, not a service id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Calls {

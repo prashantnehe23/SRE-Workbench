@@ -970,6 +970,7 @@ components:
     ComponentNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: component}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Component"}}}
     ExternalDependencyNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: external_dependency}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/ExternalDependency"}}}
     FailureModeNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: failure_mode}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/FailureMode"}}}
+    RuleNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: rule}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Rule"}}}
     SliNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: sli}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Sli"}}}
     SloNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: slo}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Slo"}}}
     EvidenceNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: evidence}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Evidence"}}}
@@ -981,6 +982,7 @@ components:
         - {$ref: "#/components/schemas/ComponentNode"}
         - {$ref: "#/components/schemas/ExternalDependencyNode"}
         - {$ref: "#/components/schemas/FailureModeNode"}
+        - {$ref: "#/components/schemas/RuleNode"}
         - {$ref: "#/components/schemas/SliNode"}
         - {$ref: "#/components/schemas/SloNode"}
         - {$ref: "#/components/schemas/EvidenceNode"}
@@ -993,6 +995,7 @@ components:
           component: "#/components/schemas/ComponentNode"
           external_dependency: "#/components/schemas/ExternalDependencyNode"
           failure_mode: "#/components/schemas/FailureModeNode"
+          rule: "#/components/schemas/RuleNode"
           sli: "#/components/schemas/SliNode"
           slo: "#/components/schemas/SloNode"
           evidence: "#/components/schemas/EvidenceNode"
@@ -1508,7 +1511,10 @@ components:
       type: string
     Calls:
       additionalProperties: false
-      description: Service CALLS Service (or ExternalDependency).
+      description: |-
+        Service CALLS Service (or ExternalDependency). The topology stage writes these. The code stage
+        also writes `Component CALLS Service` from an outbound call's component to the service it calls,
+        carrying the call's timeout and retries; those start at a component id, not a service id.
       properties:
         call_count:
           description: Number of observed calls, when derived from traces.
@@ -1880,6 +1886,43 @@ components:
       - to
       - envelope
       type: object
+    Rule:
+      additionalProperties: false
+      description: |-
+        A behaviour of a component that matters when something fails: "an error from the charge call is
+        returned to the caller", "the email call times out after one second and the failure is only
+        logged". Extracted from code (S4.2) or proposed from it and checked against it (S4.3).
+      properties:
+        component_id:
+          $ref: '#/components/schemas/Id'
+        envelope:
+          $ref: '#/components/schemas/FactEnvelope'
+        id:
+          $ref: '#/components/schemas/Id'
+        kind:
+          $ref: '#/components/schemas/RuleKind'
+        statement:
+          description: The rule in a sentence a reviewer can check against the cited code.
+          type: string
+      required:
+      - id
+      - component_id
+      - kind
+      - statement
+      - envelope
+      type: object
+    RuleKind:
+      description: What a rule is about.
+      oneOf:
+      - enum:
+        - timeout
+        - retry
+        - fallback
+        - business
+        type: string
+      - const: error_handling
+        description: 'What happens to an error from a call: returned to the caller, logged and carried on, ignored.'
+        type: string
     Scalar:
       anyOf:
       - type: boolean

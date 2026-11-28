@@ -96,7 +96,12 @@ fn build(workspace: &dyn Workspace, project_id: &str) -> Result<Value, Box<ApiEr
                 StoredFact::Node(n) if n.kind == NodeKind::Evidence => {
                     evidence.push((n.id.as_str().to_owned(), n.body));
                 }
-                StoredFact::Edge(e) if e.kind == graph::EdgeKind::Calls => {
+                // Service to service only: the code stage's component-to-service edges belong to a
+                // component's detail, not to the service graph.
+                StoredFact::Edge(e)
+                    if e.kind == graph::EdgeKind::Calls
+                        && e.from.as_str().starts_with("service:") =>
+                {
                     edges.push(json!({
                         "kind": "CALLS",
                         "id": format!("CALLS|{}|{}", e.from.as_str(), e.to.as_str()),

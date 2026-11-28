@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use sre_core::{
     Affects, CallMode, Calls, Comparison, Component, ComponentKind, Condition, ConditionValue,
     Confidence, Detects, EventSource, Evidence, EvidenceLocator, EvidenceRef, FactEnvelope,
-    FailureMode, GoodEvents, Has, Id, Journey, JourneyKind, MeasuredAt, Scalar, Service, Sli,
-    SliScope, Slo, Source, Stage, Status, Step, SupportedBy, Target, Targets, Tenet, Timestamp,
-    Traverses, ValidEvents,
+    FailureMode, GoodEvents, Has, Id, Journey, JourneyKind, MeasuredAt, Rule, RuleKind, Scalar,
+    Service, Sli, SliScope, Slo, Source, Stage, Status, Step, SupportedBy, Target, Targets, Tenet,
+    Timestamp, Traverses, ValidEvents,
 };
 
 use crate::{
@@ -143,6 +143,16 @@ fn node_of(kind: NodeKind, name: &str) -> NodeRecord {
             NodeRecord::new(kind, &key, &e).unwrap()
         }
         NodeKind::ExternalDependency => unreachable!("not used by the suite"),
+        NodeKind::Rule => {
+            let r = Rule {
+                id: key.clone(),
+                component_id: id("component:checkout.call.payment.Charge"),
+                kind: RuleKind::ErrorHandling,
+                statement: name.into(),
+                envelope: env(),
+            };
+            NodeRecord::new(kind, &key, &r).unwrap()
+        }
     }
 }
 
@@ -456,6 +466,42 @@ pub fn list_by_status_returns_nodes_and_edges<S: GraphStore>(path: &Path, open: 
     assert_eq!(g.list_by_status(Status::Proposed).unwrap().len(), 2);
 }
 
+/// A `Rule` node (S4.2) is stored, read back unchanged, found by status and reached from its
+/// component through `HAS`.
+pub fn rule_nodes_round_trip_and_are_listed<S: GraphStore>(path: &Path, open: Open<S>) {
+    let store = open(path).unwrap();
+    let component = n(NodeKind::Component, "checkout.call.payment.Charge");
+    let rule = n(NodeKind::Rule, "In chargeCard an error is returned");
+    let has = edge(EdgeKind::Has, &component, &rule);
+    store
+        .upsert_batch(&Batch {
+            nodes: vec![component.clone(), rule.clone()],
+            edges: vec![has],
+        })
+        .unwrap();
+    assert_eq!(store.get_node(&rule.id).unwrap().unwrap(), rule);
+    let listed = store.list_by_status(Status::Proposed).unwrap();
+    assert!(
+        listed.iter().any(
+            |f| matches!(f, StoredFact::Node(x) if x.kind == NodeKind::Rule && x.id == rule.id)
+        )
+    );
+    let reached = store
+        .neighbours(&component.id, Direction::Outgoing, Some(EdgeKind::Has))
+        .unwrap();
+    assert_eq!(reached.len(), 1);
+    assert_eq!(reached[0].node.kind, NodeKind::Rule);
+    // The same rule written again is one rule (R18).
+    store.upsert_node(&rule).unwrap();
+    let count = store
+        .list_by_status(Status::Proposed)
+        .unwrap()
+        .iter()
+        .filter(|f| matches!(f, StoredFact::Node(x) if x.kind == NodeKind::Rule))
+        .count();
+    assert_eq!(count, 1);
+}
+
 pub fn failed_batch_writes_nothing<S: GraphStore>(path: &Path, open: Open<S>) {
     let g = open(path).unwrap();
     let (a, b, ghost) = (svc("a"), svc("b"), svc("ghost"));
@@ -587,6 +633,7 @@ macro_rules! conformance_suite {
             failed_batch_writes_nothing,
             persists_to_a_single_file_and_reopens,
             loads_5000_nodes_and_20000_edges_under_5s,
+            rule_nodes_round_trip_and_are_listed,
         );
     };
     (@cases $ext:literal, $open:path; $($case:ident),* $(,)?) => {

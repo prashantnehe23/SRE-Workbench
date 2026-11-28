@@ -108,7 +108,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Service CALLS Service (or ExternalDependency).",
+  "description": "Service CALLS Service (or ExternalDependency). The topology stage writes these. The code stage\nalso writes `Component CALLS Service` from an outbound call's component to the service it calls,\ncarrying the call's timeout and retries; those start at a component id, not a service id.",
   "properties": {
     "call_count": {
       "description": "Number of observed calls, when derived from traces.",

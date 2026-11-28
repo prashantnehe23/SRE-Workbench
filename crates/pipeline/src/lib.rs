@@ -1,4 +1,5 @@
 //! Pipeline engine: operational store, stage state machine, gates (later stories).
+pub mod code_stage;
 pub mod context;
 pub mod gate;
 pub mod metering;

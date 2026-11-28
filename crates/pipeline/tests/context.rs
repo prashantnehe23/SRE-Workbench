@@ -611,3 +611,36 @@ fn the_request_that_would_reach_a_model_carries_no_key_or_pem() {
     assert!(!body.contains("MIIEvQIBADANBgkq"));
     assert!(body.contains("leaky"));
 }
+
+#[test]
+fn a_rule_under_a_dropped_component_is_dropped_with_it() {
+    use sre_core::{Rule, RuleKind};
+    let g = G::new("g.sqlite", sqlite);
+    let j = world(&g);
+    let comp = g.component(&id("service:ads"), "ads-widget");
+    let rule = Rule {
+        id: id("rule:ads-widget.error"),
+        component_id: comp.clone(),
+        kind: RuleKind::ErrorHandling,
+        statement: "RULE-UNDER-ADS: an error is ignored".into(),
+        envelope: env(),
+    };
+    g.put(
+        NodeRecord::new(NodeKind::Rule, &rule.id, &rule).unwrap(),
+        Status::Approved,
+    );
+    g.link(EdgeKind::Has, &comp, &rule.id, Status::Approved);
+    let r = Redactor::standard();
+    let full = build(&request(&g, &j, &r, DEFAULT_BUDGET_TOKENS)).unwrap();
+    assert!(
+        full.user.as_str().contains("RULE-UNDER-ADS"),
+        "a readable rule is in the prompt"
+    );
+    let ctx = build(&request(&g, &j, &r, full.tokens - 5)).unwrap();
+    let ids: Vec<&str> = ctx.dropped.iter().map(|d| d.id.as_str()).collect();
+    assert!(
+        ids.contains(&"service:ads") && ids.contains(&"rule:ads-widget.error"),
+        "{ids:?}"
+    );
+    assert!(!ctx.user.as_str().contains("RULE-UNDER-ADS"));
+}

@@ -109,6 +109,32 @@ pub struct FailureMode {
     pub envelope: FactEnvelope,
 }
 
+/// What a rule is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleKind {
+    Timeout,
+    Retry,
+    Fallback,
+    /// What happens to an error from a call: returned to the caller, logged and carried on, ignored.
+    ErrorHandling,
+    Business,
+}
+
+/// A behaviour of a component that matters when something fails: "an error from the charge call is
+/// returned to the caller", "the email call times out after one second and the failure is only
+/// logged". Extracted from code (S4.2) or proposed from it and checked against it (S4.3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub id: Id,
+    pub component_id: Id,
+    pub kind: RuleKind,
+    /// The rule in a sentence a reviewer can check against the cited code.
+    pub statement: String,
+    pub envelope: FactEnvelope,
+}
+
 /// A numeric threshold with its unit, for example 300 ms.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -320,6 +346,7 @@ impl_fact!(
     Component,
     ExternalDependency,
     FailureMode,
+    Rule,
     Sli,
     Slo,
     Evidence

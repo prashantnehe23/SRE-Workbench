@@ -63,7 +63,8 @@ export function toModel(t: Topology): TopologyModel {
   const services = t.nodes.filter(isService).map((n) => ({ id: n.id, name: n.name, envelope: n.body.envelope }));
   const names = new Map(services.map((s) => [s.id, s.name]));
   const conflicted = conflictedEdgeIds(t.conflicts);
-  const calls = t.edges.filter(isCalls).map((e) => ({
+  // Service-to-service calls only: a call that starts at a component belongs to that component.
+  const calls = t.edges.filter(isCalls).filter((e) => !e.from.startsWith("component:")).map((e) => ({
     id: e.id,
     from: e.from,
     to: e.to,
