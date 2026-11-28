@@ -1135,6 +1135,7 @@ dependencies = [
 name = "ingest"
 version = "0.1.0"
 dependencies = [
+ "core",
  "serde_json",
  "serde_yaml_ng",
 ]
