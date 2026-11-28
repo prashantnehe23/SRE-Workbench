@@ -5,7 +5,7 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | Story | Title | Priority | Track | Status | Notes |
 |---|---|---|---|---|---|
 | S0.1 | Workspace and build | Must | Foundations | done | Library of package `core` is `sre_core`. `make check` runs `npm ci` (needs network on a fresh clone). |
-| S0.2 | Domain types and fact envelope | Must | Foundations | todo | |
+| S0.2 | Domain types and fact envelope | Must | Foundations | done | Envelope nested under `envelope`; ids are natural-key strings. R2 (only the validator sets `verified`) is not enforced by types yet: `status` is a public field, to be enforced in S2.x. Tenet, ComponentKind, CallMode and EvidenceLocator variants to be confirmed by S6.1, S7.1, S3.4. |
 | S0.3 | Graph store: Relate spike and fallback | Must | Foundations | todo | |
 | S0.4 | Operational store | Must | Foundations | todo | |
 | S0.5 | HTTP API contract and server shell | Must | Foundations | todo | |

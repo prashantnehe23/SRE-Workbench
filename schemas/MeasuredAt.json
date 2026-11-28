@@ -1,0 +1,122 @@
+{
+  "$defs": {
+    "Confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "EvidenceRef": {
+      "description": "Evidence node id or citation (file:lines, trace/span ids). Never empty.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "FactEnvelope": {
+      "additionalProperties": false,
+      "description": "Provenance carried by every node and edge (R1).",
+      "properties": {
+        "commit": {
+          "description": "Commit of the repository the fact was read at. Absent for facts that are not from code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "evidence_ref": {
+          "$ref": "#/$defs/EvidenceRef"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        }
+      },
+      "required": [
+        "source",
+        "confidence",
+        "evidence_ref",
+        "stage",
+        "status",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "Id": {
+      "description": "Natural key of a node, for example `service:checkout`.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "Source": {
+      "description": "Where a fact came from. Precedence on disagreement (R5): trace > code > manifest > doc > llm.\n`human` records a person's edit or override.",
+      "enum": [
+        "trace",
+        "code",
+        "manifest",
+        "doc",
+        "llm",
+        "human"
+      ],
+      "type": "string"
+    },
+    "Stage": {
+      "description": "The pipeline stage that produced a fact: the nine stages of the workbench.",
+      "enum": [
+        "journey",
+        "topology",
+        "code",
+        "service_view",
+        "fmea",
+        "sli",
+        "baseline",
+        "slo",
+        "dashboard"
+      ],
+      "type": "string"
+    },
+    "Status": {
+      "description": "Lifecycle of a fact. Model output starts `Proposed`; only the validator sets `Verified` (R2);\na named person sets `Approved` (R4).",
+      "enum": [
+        "proposed",
+        "verified",
+        "approved",
+        "rejected"
+      ],
+      "type": "string"
+    },
+    "Timestamp": {
+      "description": "Unix time in milliseconds. Supplied by the caller: `core` has no clock (R13).",
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "SLI MEASURED_AT Component: where the SLI is measured.",
+  "properties": {
+    "envelope": {
+      "$ref": "#/$defs/FactEnvelope"
+    },
+    "from": {
+      "$ref": "#/$defs/Id"
+    },
+    "to": {
+      "$ref": "#/$defs/Id"
+    }
+  },
+  "required": [
+    "from",
+    "to",
+    "envelope"
+  ],
+  "title": "MeasuredAt",
+  "type": "object"
+}

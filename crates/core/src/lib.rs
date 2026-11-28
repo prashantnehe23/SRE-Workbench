@@ -1,3 +1,25 @@
 //! Portable core: types, fact envelope, catalogue, SLI menu and SLO maths.
 //!
 //! R13: no file, network or clock access; must build for `wasm32-unknown-unknown`.
+//! Because there is no clock, timestamps are always supplied by the caller.
+//!
+//! The library is named `sre_core` (the package is `core`) so it does not
+//! shadow Rust's built-in `core` crate.
+
+mod edges;
+mod envelope;
+mod error;
+mod nodes;
+pub mod schema;
+
+pub use edges::{
+    Affects, CallMode, Calls, Detects, Has, MeasuredAt, SupportedBy, Targets, Traverses,
+};
+pub use envelope::{
+    Confidence, EvidenceRef, Fact, FactEnvelope, Id, Source, Stage, Status, Timestamp,
+};
+pub use error::ValidationError;
+pub use nodes::{
+    Component, ComponentKind, Evidence, EvidenceLocator, ExternalDependency, FailureMode, Journey,
+    JourneyKind, Service, Sli, Slo, Step, Target, Tenet, Threshold,
+};

@@ -1,0 +1,242 @@
+//! Node types. Each embeds a [`FactEnvelope`] (R1) in its `envelope` field.
+
+use std::borrow::Cow;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Serialize};
+
+use crate::envelope::{Fact, FactEnvelope, Id};
+use crate::error::ValidationError;
+
+/// Kind of journey; selects the SLI menu (S7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum JourneyKind {
+    RequestResponse,
+    DataPipeline,
+    Storage,
+}
+
+/// Reliability tenet an SLI or failure mode maps to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Tenet {
+    Availability,
+    Latency,
+    Throughput,
+    Coverage,
+    Correctness,
+    Quality,
+    Freshness,
+    Durability,
+}
+
+/// Component type, used to pick failure modes from the catalogue (S6.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ComponentKind {
+    SynchronousCall,
+    Queue,
+    Datastore,
+    Compute,
+    DataPipeline,
+}
+
+/// A user journey: what a person is trying to achieve.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Journey {
+    pub id: Id,
+    pub name: String,
+    pub kind: JourneyKind,
+    pub description: String,
+    pub business_impact: String,
+    pub entry_point: String,
+    pub envelope: FactEnvelope,
+}
+
+/// One ordered step of a journey.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub id: Id,
+    pub journey_id: Id,
+    /// 1-based position in the journey.
+    pub position: u32,
+    pub name: String,
+    pub description: String,
+    pub envelope: FactEnvelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Service {
+    pub id: Id,
+    pub name: String,
+    pub envelope: FactEnvelope,
+}
+
+/// A part of a service where behaviour (calls, queues, stores) can be analysed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Component {
+    pub id: Id,
+    pub service_id: Id,
+    pub name: String,
+    pub kind: ComponentKind,
+    pub envelope: FactEnvelope,
+}
+
+/// A system outside the workbench's scope that a service depends on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalDependency {
+    pub id: Id,
+    pub name: String,
+    pub envelope: FactEnvelope,
+}
+
+/// A way a component can fail and what it does to the journey. Scores arrive with S6.2.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FailureMode {
+    pub id: Id,
+    pub component_id: Id,
+    pub name: String,
+    pub effect: String,
+    pub cause: String,
+    pub tenet: Tenet,
+    pub envelope: FactEnvelope,
+}
+
+/// A numeric threshold with its unit, for example 300 ms.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Threshold {
+    pub value: f64,
+    pub unit: String,
+}
+
+/// A service level indicator: good events over valid events (R6).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Sli {
+    pub id: Id,
+    pub name: String,
+    pub tenet: Tenet,
+    /// What counts as a valid event (the denominator).
+    pub valid_events: String,
+    /// What counts as a good event (the numerator).
+    pub good_events: String,
+    pub threshold: Option<Threshold>,
+    pub envelope: FactEnvelope,
+}
+
+/// SLO target as a ratio strictly between 0 and 1 (for example 0.999).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "f64", into = "f64")]
+pub struct Target(f64);
+
+impl Target {
+    pub fn new(value: f64) -> Result<Self, ValidationError> {
+        if value > 0.0 && value < 1.0 {
+            Ok(Self(value))
+        } else {
+            Err(ValidationError::OutOfRange {
+                field: "target",
+                value,
+                expected: "a number above 0 and below 1",
+            })
+        }
+    }
+
+    pub fn get(self) -> f64 {
+        self.0
+    }
+}
+
+impl TryFrom<f64> for Target {
+    type Error = ValidationError;
+    fn try_from(value: f64) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<Target> for f64 {
+    fn from(t: Target) -> Self {
+        t.0
+    }
+}
+
+impl JsonSchema for Target {
+    fn schema_name() -> Cow<'static, str> {
+        "Target".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0})
+    }
+}
+
+/// A service level objective. The window is always 30 days rolling (R7), so it is not a field.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Slo {
+    pub id: Id,
+    pub name: String,
+    pub target: Target,
+    pub envelope: FactEnvelope,
+}
+
+/// Where evidence is found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EvidenceLocator {
+    Code {
+        file: String,
+        line_start: u32,
+        line_end: u32,
+        symbol: Option<String>,
+    },
+    Trace {
+        trace_id: String,
+        span_id: String,
+    },
+    Manifest {
+        file: String,
+        key: String,
+    },
+    Doc {
+        reference: String,
+    },
+}
+
+/// A checkable pointer to source material that supports facts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Evidence {
+    pub id: Id,
+    pub locator: EvidenceLocator,
+    pub envelope: FactEnvelope,
+}
+
+macro_rules! impl_fact {
+    ($($t:ty),* $(,)?) => {
+        $(impl Fact for $t {
+            fn envelope(&self) -> &FactEnvelope {
+                &self.envelope
+            }
+        })*
+    };
+}
+
+impl_fact!(
+    Journey,
+    Step,
+    Service,
+    Component,
+    ExternalDependency,
+    FailureMode,
+    Sli,
+    Slo,
+    Evidence
+);
