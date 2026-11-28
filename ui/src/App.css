@@ -1,0 +1,47 @@
+:root {
+  --bg: #ffffff;
+  --fg: #1b1f24;
+  --muted: #5b6672;
+  --line: #d5dae0;
+  --accent: #0b5cad;
+  --warn-bg: #fff3cd;
+  --warn-fg: #664d03;
+  --bad-bg: #fde8e8;
+  --bad-fg: #8a1c1c;
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14181d;
+    --fg: #e6e9ed;
+    --muted: #9aa5b1;
+    --line: #2d343c;
+    --accent: #6cb2ff;
+    --warn-bg: #4a3b0a;
+    --warn-fg: #ffe69c;
+    --bad-bg: #4a1c1c;
+    --bad-fg: #ffb3b3;
+  }
+}
+body { margin: 0; background: var(--bg); color: var(--fg); }
+.shell { display: flex; flex-direction: column; min-height: 100vh; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 1.1rem; margin: 0; }
+.project-picker { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
+.project-picker select { font: inherit; padding: 0.25rem 0.5rem; }
+.synthetic { margin-left: auto; padding: 0.2rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 0.85rem; }
+.synthetic-on { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-fg); font-weight: 600; }
+.problem { margin: 0.75rem 1.25rem 0; padding: 0.6rem 0.9rem; background: var(--bad-bg); color: var(--bad-fg); border-radius: 6px; }
+.body { display: flex; flex: 1; }
+.stage-nav { width: 16rem; border-right: 1px solid var(--line); padding: 0.75rem; }
+.stage-nav ol { list-style: none; margin: 0; padding: 0; }
+.stage-nav a, .stage-row { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.6rem; border-radius: 6px; color: inherit; text-decoration: none; }
+.stage-row { color: var(--muted); }
+.stage-nav a:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.stage-nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 600; }
+.stage-status { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.stage-status[data-status="awaiting_approval"] { color: var(--warn-fg); background: var(--warn-bg); padding: 0 0.4rem; border-radius: 4px; }
+.stage-status[data-status="failed"] { color: var(--bad-fg); }
+main { flex: 1; padding: 1.25rem 1.5rem; }
+@media (max-width: 640px) { .body { flex-direction: column; } .stage-nav { width: auto; border-right: 0; border-bottom: 1px solid var(--line); } }

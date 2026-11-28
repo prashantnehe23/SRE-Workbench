@@ -1,0 +1,80 @@
+// Test support: mock API responses come from the examples in api/openapi.yaml, so the UI tests
+// use exactly the data shapes the contract promises.
+import { vi } from "vitest";
+import { parse } from "yaml";
+import contractText from "../../../api/openapi.yaml?raw";
+
+type Json = Record<string, unknown>;
+const doc = parse(contractText) as Json;
+
+function jsonExample(response: Json | undefined): Json {
+  const content = response?.content as Record<string, Json> | undefined;
+  const example = content?.["application/json"]?.example;
+  if (!example) throw new Error("the contract has no JSON example here");
+  return structuredClone(example as Json);
+}
+
+/** The `example` of an operation's response (default status 200). */
+export function example(operationId: string, status = "200"): Json {
+  const paths = doc.paths as Record<string, Record<string, Json>>;
+  for (const item of Object.values(paths)) {
+    for (const op of Object.values(item)) {
+      if (op && typeof op === "object" && op.operationId === operationId) {
+        return jsonExample((op.responses as Record<string, Json>)[status]);
+      }
+    }
+  }
+  throw new Error(`no example for ${operationId} ${status}`);
+}
+
+export function errorExample(): Json {
+  return jsonExample(((doc.components as Json).responses as Record<string, Json>).Error);
+}
+
+export interface MockApi {
+  /** Every request made, as `METHOD /path`. */
+  calls: string[];
+}
+
+type Handler = (url: URL) => { status: number; body: unknown } | undefined;
+
+/** Replace `fetch` with a stub that answers from `handler`; unknown requests are a test failure. */
+export function mockApi(handler: Handler): MockApi {
+  const api: MockApi = { calls: [] };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: Request | string) => {
+      const request = typeof input === "string" ? new Request(input) : input;
+      const url = new URL(request.url);
+      api.calls.push(`${request.method} ${url.pathname}`);
+      const answer = handler(url);
+      if (!answer) throw new Error(`unexpected request ${request.method} ${url.pathname}`);
+      return new Response(JSON.stringify(answer.body), {
+        status: answer.status,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+  return api;
+}
+
+/** Two projects: p1 has no synthetic data, p2 has. Stage statuses can differ per project. */
+export function twoProjectsApi(stageStatuses?: Record<string, string[]>): MockApi {
+  const projects = example("listProjects") as { projects: Json[] };
+  const first = projects.projects[0] ?? {};
+  projects.projects = [
+    { ...first, id: "p1", name: "Checkout demo", contains_synthetic_data: false },
+    { ...first, id: "p2", name: "Payments demo", contains_synthetic_data: true },
+  ];
+  return mockApi((url) => {
+    if (url.pathname === "/api/projects") return { status: 200, body: projects };
+    const match = url.pathname.match(/^\/api\/projects\/([^/]+)\/stages$/);
+    if (match) {
+      const list = example("listStages") as { stages: Json[] };
+      const statuses = stageStatuses?.[match[1] ?? ""];
+      if (statuses) list.stages.forEach((s, i) => (s.status = statuses[i] ?? "pending"));
+      return { status: 200, body: list };
+    }
+    return undefined;
+  });
+}
