@@ -20,6 +20,7 @@ pub use envelope::{
 };
 pub use error::ValidationError;
 pub use nodes::{
-    Component, ComponentKind, Evidence, EvidenceLocator, ExternalDependency, FailureMode, Journey,
-    JourneyKind, Service, Sli, Slo, Step, Target, Tenet, Threshold,
+    Comparison, Component, ComponentKind, Condition, ConditionValue, EventSource, Evidence,
+    EvidenceLocator, ExternalDependency, FailureMode, GoodEvents, Journey, JourneyKind, Scalar,
+    Service, Sli, SliScope, Slo, Step, Target, Tenet, Threshold, ValidEvents,
 };

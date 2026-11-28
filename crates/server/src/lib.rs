@@ -3,6 +3,7 @@
 //! R19: the server only binds to loopback. [`bind`] refuses any other address.
 
 mod error;
+mod guard;
 mod routes;
 pub mod ui;
 
@@ -88,4 +89,5 @@ pub fn app() -> Router {
             ApiError::method_not_allowed(&method, uri.path()).into_response()
         })
         .fallback(fallback)
+        .layer(axum::middleware::from_fn(guard::guard))
 }

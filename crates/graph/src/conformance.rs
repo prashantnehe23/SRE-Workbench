@@ -10,10 +10,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sre_core::{
-    Affects, CallMode, Calls, Component, ComponentKind, Confidence, Detects, Evidence,
-    EvidenceLocator, EvidenceRef, FactEnvelope, FailureMode, Has, Id, Journey, JourneyKind,
-    MeasuredAt, Service, Sli, Slo, Source, Stage, Status, Step, SupportedBy, Target, Targets,
-    Tenet, Timestamp, Traverses,
+    Affects, CallMode, Calls, Comparison, Component, ComponentKind, Condition, ConditionValue,
+    Confidence, Detects, EventSource, Evidence, EvidenceLocator, EvidenceRef, FactEnvelope,
+    FailureMode, GoodEvents, Has, Id, Journey, JourneyKind, MeasuredAt, Scalar, Service, Sli,
+    SliScope, Slo, Source, Stage, Status, Step, SupportedBy, Target, Targets, Tenet, Timestamp,
+    Traverses, ValidEvents,
 };
 
 use crate::{
@@ -101,8 +102,22 @@ fn node_of(kind: NodeKind, name: &str) -> NodeRecord {
                 id: key.clone(),
                 name: name.into(),
                 tenet: Tenet::Availability,
-                valid_events: "v".into(),
-                good_events: "g".into(),
+                scope: SliScope::Boundary,
+                valid: ValidEvents {
+                    description: "v".into(),
+                    source: EventSource::Span,
+                    service: "svc".into(),
+                    name: "op".into(),
+                    filters: vec![],
+                },
+                good: GoodEvents {
+                    description: "g".into(),
+                    conditions: vec![Condition {
+                        field: "status_code".into(),
+                        op: Comparison::Neq,
+                        value: ConditionValue::One(Scalar::Text("ERROR".into())),
+                    }],
+                },
                 threshold: None,
                 envelope: env(),
             };

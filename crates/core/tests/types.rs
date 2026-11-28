@@ -87,11 +87,39 @@ fn every_node_type_round_trips() {
         envelope: env(),
     });
     round_trip(Sli {
-        id: id("sli:payment-availability"),
-        name: "payment availability".into(),
-        tenet: Tenet::Availability,
-        valid_events: "payment requests".into(),
-        good_events: "payment requests answered without error".into(),
+        id: id("sli:payment-latency"),
+        name: "payment latency".into(),
+        tenet: Tenet::Latency,
+        scope: SliScope::Component,
+        valid: ValidEvents {
+            description: "payment requests".into(),
+            source: EventSource::Span,
+            service: "payment".into(),
+            name: "charge".into(),
+            filters: vec![Condition {
+                field: "http.route".into(),
+                op: Comparison::In,
+                value: ConditionValue::Many(vec![
+                    Scalar::Text("/charge".into()),
+                    Scalar::Text("/pay".into()),
+                ]),
+            }],
+        },
+        good: GoodEvents {
+            description: "answered without error within 300 ms".into(),
+            conditions: vec![
+                Condition {
+                    field: "status_code".into(),
+                    op: Comparison::Neq,
+                    value: ConditionValue::One(Scalar::Text("ERROR".into())),
+                },
+                Condition {
+                    field: "duration_ms".into(),
+                    op: Comparison::Lte,
+                    value: ConditionValue::One(Scalar::Number(300.0)),
+                },
+            ],
+        },
         threshold: Some(Threshold {
             value: 300.0,
             unit: "ms".into(),
@@ -241,4 +269,34 @@ fn source_and_status_use_the_values_in_r1() {
     ] {
         assert_eq!(serde_json::to_value(s).unwrap(), text);
     }
+}
+
+#[test]
+fn the_sli_schema_requires_at_least_one_good_event_condition() {
+    // R6: good events over valid events. This checks the schema text; that an SLI with none is
+    // actually rejected is tested against the API schema in crates/server/tests/api_contract.rs.
+    let all = sre_core::schema::all();
+    let (_, sli) = all.iter().find(|(n, _)| *n == "Sli").unwrap();
+    let json = serde_json::to_value(sli).unwrap();
+    assert_eq!(
+        json["$defs"]["GoodEvents"]["properties"]["conditions"]["minItems"],
+        1
+    );
+}
+
+#[test]
+fn condition_values_accept_one_scalar_or_a_list() {
+    let one: ConditionValue = serde_json::from_str("300").unwrap();
+    assert_eq!(one, ConditionValue::One(Scalar::Number(300.0)));
+    let text: ConditionValue = serde_json::from_str("\"ERROR\"").unwrap();
+    assert_eq!(text, ConditionValue::One(Scalar::Text("ERROR".into())));
+    let many: ConditionValue = serde_json::from_str("[1, 2]").unwrap();
+    assert_eq!(
+        many,
+        ConditionValue::Many(vec![Scalar::Number(1.0), Scalar::Number(2.0)])
+    );
+    assert!(
+        serde_json::from_str::<Comparison>("\"p99\"").is_err(),
+        "percentile operators are not allowed"
+    );
 }

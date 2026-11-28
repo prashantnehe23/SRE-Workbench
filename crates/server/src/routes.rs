@@ -25,16 +25,11 @@ pub const ROUTES: &[Route] = &[
     r("GET", "/api/projects", "listProjects"),
     r("POST", "/api/projects", "createProject"),
     r("GET", "/api/projects/{projectId}", "getProject"),
-    r("GET", "/api/projects/{projectId}/journeys", "listJourneys"),
+    r("GET", "/api/projects/{projectId}/journey", "getJourney"),
     r(
-        "POST",
-        "/api/projects/{projectId}/journeys",
-        "createJourney",
-    ),
-    r(
-        "GET",
-        "/api/projects/{projectId}/journeys/{journeyId}",
-        "getJourney",
+        "PUT",
+        "/api/projects/{projectId}/journey",
+        "describeJourney",
     ),
     r("GET", "/api/projects/{projectId}/stages", "listStages"),
     r(
@@ -69,22 +64,18 @@ pub const ROUTES: &[Route] = &[
     ),
     r(
         "GET",
-        "/api/projects/{projectId}/journeys/{journeyId}/service-view",
+        "/api/projects/{projectId}/service-view",
         "getServiceView",
     ),
     r(
         "PUT",
-        "/api/projects/{projectId}/journeys/{journeyId}/service-view/{serviceId}/override",
+        "/api/projects/{projectId}/service-view/{serviceId}/override",
         "overrideServiceLabel",
     ),
-    r(
-        "GET",
-        "/api/projects/{projectId}/journeys/{journeyId}/fmea",
-        "getFmea",
-    ),
+    r("GET", "/api/projects/{projectId}/fmea", "getFmea"),
     r(
         "PATCH",
-        "/api/projects/{projectId}/journeys/{journeyId}/fmea/{failureModeId}",
+        "/api/projects/{projectId}/fmea/{failureModeId}",
         "updateFmeaScores",
     ),
     r("GET", "/api/projects/{projectId}/slis", "listSlis"),
@@ -126,10 +117,22 @@ pub const ROUTES: &[Route] = &[
         "/api/projects/{projectId}/slos/{sloId}/export",
         "exportSlo",
     ),
+    r("GET", "/api/projects/{projectId}/dashboard", "getDashboard"),
     r(
         "GET",
-        "/api/projects/{projectId}/journeys/{journeyId}/dashboard",
-        "getDashboard",
+        "/api/projects/{projectId}/evidence/{evidenceId}",
+        "getEvidence",
     ),
-    r("GET", "/api/projects/{projectId}/metrics", "getMetrics"),
+    r("GET", "/api/projects/{projectId}/runs", "listRuns"),
+    r("GET", "/api/projects/{projectId}/runs/{runId}", "getRun"),
+    r(
+        "PATCH",
+        "/api/projects/{projectId}/runs/{runId}",
+        "updateRun",
+    ),
+    r(
+        "GET",
+        "/api/projects/{projectId}/runs/{runId}/metrics",
+        "getRunMetrics",
+    ),
 ];

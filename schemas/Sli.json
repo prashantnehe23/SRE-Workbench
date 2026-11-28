@@ -1,9 +1,67 @@
 {
   "$defs": {
+    "Comparison": {
+      "description": "How a field is compared with a value in a [`Condition`].",
+      "enum": [
+        "eq",
+        "neq",
+        "lt",
+        "lte",
+        "gt",
+        "gte",
+        "in",
+        "not_in"
+      ],
+      "type": "string"
+    },
+    "Condition": {
+      "additionalProperties": false,
+      "description": "`field op value`, for example `duration_ms lte 300` or `status_code neq ERROR`.",
+      "properties": {
+        "field": {
+          "description": "A span or metric attribute, or a built-in such as `duration_ms` or `status_code`.",
+          "type": "string"
+        },
+        "op": {
+          "$ref": "#/$defs/Comparison"
+        },
+        "value": {
+          "$ref": "#/$defs/ConditionValue"
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ConditionValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Scalar"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Scalar"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "The value a field is compared with: one scalar, or a list for `in` and `not_in`."
+    },
     "Confidence": {
       "maximum": 1.0,
       "minimum": 0.0,
       "type": "number"
+    },
+    "EventSource": {
+      "description": "Where valid events are read from.",
+      "enum": [
+        "span",
+        "metric"
+      ],
+      "type": "string"
     },
     "EvidenceRef": {
       "description": "Evidence node id or citation (file:lines, trace/span ids). Never empty.",
@@ -50,9 +108,55 @@
       ],
       "type": "object"
     },
+    "GoodEvents": {
+      "additionalProperties": false,
+      "description": "Which valid events were good (the numerator of the SLI).",
+      "properties": {
+        "conditions": {
+          "description": "All must hold for a valid event to be good. At least one is required, so an SLI is always\na ratio of good to valid events (R6) and never a bare percentile.",
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "description": {
+          "description": "Plain-language definition, for people.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "conditions"
+      ],
+      "type": "object"
+    },
     "Id": {
       "description": "Natural key of a node, for example `service:checkout`.",
       "minLength": 1,
+      "type": "string"
+    },
+    "Scalar": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A single value in a condition."
+    },
+    "SliScope": {
+      "description": "Whether an SLI measures at the user-facing boundary or at one component (R9).",
+      "enum": [
+        "boundary",
+        "component"
+      ],
       "type": "string"
     },
     "Source": {
@@ -128,6 +232,41 @@
       "description": "Unix time in milliseconds. Supplied by the caller: `core` has no clock (R13).",
       "format": "int64",
       "type": "integer"
+    },
+    "ValidEvents": {
+      "additionalProperties": false,
+      "description": "Which events count (the denominator of the SLI).",
+      "properties": {
+        "description": {
+          "description": "Plain-language definition, for people.",
+          "type": "string"
+        },
+        "filters": {
+          "description": "Narrow the events further; all must hold. Empty means every event of that name.",
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Span name or metric name.",
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/EventSource"
+        }
+      },
+      "required": [
+        "description",
+        "source",
+        "service",
+        "name",
+        "filters"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -137,15 +276,18 @@
     "envelope": {
       "$ref": "#/$defs/FactEnvelope"
     },
-    "good_events": {
-      "description": "What counts as a good event (the numerator).",
-      "type": "string"
+    "good": {
+      "$ref": "#/$defs/GoodEvents"
     },
     "id": {
       "$ref": "#/$defs/Id"
     },
     "name": {
       "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/SliScope",
+      "description": "Boundary SLIs come first; component SLIs are limited (R9)."
     },
     "tenet": {
       "$ref": "#/$defs/Tenet"
@@ -158,19 +300,20 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "The threshold the good-event conditions use, kept for display and the threshold explorer."
     },
-    "valid_events": {
-      "description": "What counts as a valid event (the denominator).",
-      "type": "string"
+    "valid": {
+      "$ref": "#/$defs/ValidEvents"
     }
   },
   "required": [
     "id",
     "name",
     "tenet",
-    "valid_events",
-    "good_events",
+    "scope",
+    "valid",
+    "good",
     "envelope"
   ],
   "title": "Sli",

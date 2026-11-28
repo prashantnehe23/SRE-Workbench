@@ -117,6 +117,89 @@ pub struct Threshold {
     pub unit: String,
 }
 
+/// Whether an SLI measures at the user-facing boundary or at one component (R9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SliScope {
+    Boundary,
+    Component,
+}
+
+/// How a field is compared with a value in a [`Condition`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Comparison {
+    Eq,
+    Neq,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+    In,
+    NotIn,
+}
+
+/// A single value in a condition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Scalar {
+    Bool(bool),
+    Number(f64),
+    Text(String),
+}
+
+/// The value a field is compared with: one scalar, or a list for `in` and `not_in`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ConditionValue {
+    One(Scalar),
+    Many(Vec<Scalar>),
+}
+
+/// `field op value`, for example `duration_ms lte 300` or `status_code neq ERROR`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Condition {
+    /// A span or metric attribute, or a built-in such as `duration_ms` or `status_code`.
+    pub field: String,
+    pub op: Comparison,
+    pub value: ConditionValue,
+}
+
+/// Where valid events are read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EventSource {
+    Span,
+    Metric,
+}
+
+/// Which events count (the denominator of the SLI).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ValidEvents {
+    /// Plain-language definition, for people.
+    pub description: String,
+    pub source: EventSource,
+    pub service: String,
+    /// Span name or metric name.
+    pub name: String,
+    /// Narrow the events further; all must hold. Empty means every event of that name.
+    pub filters: Vec<Condition>,
+}
+
+/// Which valid events were good (the numerator of the SLI).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GoodEvents {
+    /// Plain-language definition, for people.
+    pub description: String,
+    /// All must hold for a valid event to be good. At least one is required, so an SLI is always
+    /// a ratio of good to valid events (R6) and never a bare percentile.
+    #[schemars(length(min = 1))]
+    pub conditions: Vec<Condition>,
+}
+
 /// A service level indicator: good events over valid events (R6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -124,10 +207,11 @@ pub struct Sli {
     pub id: Id,
     pub name: String,
     pub tenet: Tenet,
-    /// What counts as a valid event (the denominator).
-    pub valid_events: String,
-    /// What counts as a good event (the numerator).
-    pub good_events: String,
+    /// Boundary SLIs come first; component SLIs are limited (R9).
+    pub scope: SliScope,
+    pub valid: ValidEvents,
+    pub good: GoodEvents,
+    /// The threshold the good-event conditions use, kept for display and the threshold explorer.
     pub threshold: Option<Threshold>,
     pub envelope: FactEnvelope,
 }

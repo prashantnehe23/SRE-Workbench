@@ -43,6 +43,10 @@ impl ApiError {
         )
     }
 
+    pub fn forbidden(code: &str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, code, message, Value::Null)
+    }
+
     /// The route is in the contract but its epic has not built it yet.
     pub fn not_implemented(operation_id: &str) -> Self {
         Self::new(

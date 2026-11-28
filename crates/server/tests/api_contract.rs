@@ -86,6 +86,8 @@ fn sample(name: &str) -> &'static str {
         "sloId" => "slo1",
         "simulationId" => "sim1",
         "serviceId" => "svc1",
+        "runId" => "run1",
+        "evidenceId" => "ev1",
         other => panic!("no sample value for path parameter `{other}`"),
     }
 }
@@ -170,7 +172,7 @@ fn document_covers_every_area_the_backlog_names() {
         |method: &str, fragment: &str| ops.keys().any(|(m, p)| m == method && p.contains(fragment));
     // projects, journeys
     assert!(has("GET", "/projects") && has("POST", "/projects"));
-    assert!(has("GET", "/journeys") && has("POST", "/journeys"));
+    assert!(has("GET", "/journey") && has("PUT", "/journey"));
     // stages: start, status, result, approve, reject
     assert!(has("POST", "/stages/{stage}/start"));
     assert!(has("GET", "/stages/{stage}") && has("GET", "/stages"));
@@ -186,7 +188,9 @@ fn document_covers_every_area_the_backlog_names() {
     assert!(has("POST", "/simulations") && has("GET", "/simulations/{simulationId}"));
     assert!(has("GET", "/slos") && has("POST", "/slos"));
     assert!(has("GET", "/dashboard"));
-    assert!(has("GET", "/metrics"));
+    assert!(has("GET", "/runs") && has("PATCH", "/runs/{runId}"));
+    assert!(has("GET", "/runs/{runId}/metrics"));
+    assert!(has("GET", "/evidence/{evidenceId}"));
     assert!(has("GET", "/export"));
 }
 
@@ -415,47 +419,160 @@ async fn data_routes_that_are_not_built_yet_say_so_in_the_error_shape() {
     assert_eq!(json["detail"]["operation_id"], "listProjects");
 }
 
-/// The fact-envelope schemas in the API are copies of `core`'s; this fails if they drift.
-#[test]
-fn api_fact_envelope_schemas_match_core() {
-    fn normalise(v: &Value) -> Value {
-        match v {
-            Value::Object(m) => Value::Object(
-                m.iter()
-                    .filter(|(k, _)| {
-                        !matches!(k.as_str(), "description" | "title" | "$schema" | "$defs")
-                    })
-                    .map(|(k, v)| {
-                        let v = match (k.as_str(), v) {
-                            ("$ref", Value::String(s)) => {
-                                Value::String(s.replace("#/$defs/", "#/components/schemas/"))
-                            }
-                            _ => normalise(v),
-                        };
-                        (k.clone(), v)
-                    })
-                    .collect(),
-            ),
-            Value::Array(a) => Value::Array(a.iter().map(normalise).collect()),
-            other => other.clone(),
+const BEGIN: &str = "    # --- BEGIN generated from schemas/";
+const END: &str = "    # --- END generated ---";
+
+/// Rewrite `#/$defs/X` references to point into the API document's components.
+fn rewrite_refs(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| match (k.as_str(), v) {
+                    ("$ref", Value::String(s)) => (
+                        k.clone(),
+                        Value::String(s.replace("#/$defs/", "#/components/schemas/")),
+                    ),
+                    _ => (k.clone(), rewrite_refs(v)),
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(rewrite_refs).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Sort object keys recursively (arrays keep their order). Another crate in the workspace may
+/// turn on serde_json's `preserve_order`, whose `Map::remove` reorders keys; sorting makes the
+/// generated section the same whichever crates are in the build.
+fn sorted(v: Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let mut entries: Vec<_> = m.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
+/// Ignore prose and key order when comparing schemas.
+fn normalise(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .filter(|(k, _)| {
+                    !matches!(k.as_str(), "description" | "title" | "$schema" | "$defs")
+                })
+                .map(|(k, v)| (k.clone(), normalise(v)))
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(normalise).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Every `core` type (and the types it uses) as an OpenAPI component, from `schemas/`.
+fn core_components() -> BTreeMap<String, Value> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("schemas"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    files.sort();
+    let mut out: BTreeMap<String, Value> = BTreeMap::new();
+    let mut put = |name: String, schema: Value| {
+        if let Some(existing) = out.get(&name) {
+            assert_eq!(
+                normalise(existing),
+                normalise(&schema),
+                "`{name}` is defined two ways in schemas/"
+            );
+        }
+        out.insert(name, schema);
+    };
+    for path in files {
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let schema: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut top = schema.as_object().unwrap().clone();
+        let defs = top.remove("$defs");
+        top.remove("$schema");
+        top.remove("title");
+        put(name, sorted(rewrite_refs(&Value::Object(top))));
+        if let Some(Value::Object(defs)) = defs {
+            for (n, d) in defs {
+                put(n, sorted(rewrite_refs(&d)));
+            }
         }
     }
-    let doc = doc();
-    let core: Value = serde_json::from_str(
-        &std::fs::read_to_string(root().join("schemas/FactEnvelope.json")).unwrap(),
-    )
-    .unwrap();
-    let api = &doc["components"]["schemas"];
+    out
+}
+
+fn generated_section() -> String {
+    serde_yaml_ng::to_string(&core_components())
+        .unwrap()
+        .lines()
+        .map(|l| format!("    {l}\n"))
+        .collect()
+}
+
+/// The `core` types in the API are generated from `schemas/`, so the two cannot drift. Regenerate
+/// with `UPDATE_API_SCHEMAS=1 cargo test -p server --test api_contract`.
+#[test]
+fn api_copies_of_core_types_match_the_committed_schemas() {
+    let path = root().join("api/openapi.yaml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let begin = text.find(BEGIN).expect("BEGIN marker in openapi.yaml");
+    let begin_end = begin + text[begin..].find('\n').unwrap() + 1;
+    let end = text.find(END).expect("END marker in openapi.yaml");
+    let wanted = generated_section();
+    if std::env::var_os("UPDATE_API_SCHEMAS").is_some() {
+        std::fs::write(
+            &path,
+            format!("{}{}{}", &text[..begin_end], wanted, &text[end..]),
+        )
+        .unwrap();
+        return;
+    }
     assert_eq!(
-        normalise(&api["FactEnvelope"]),
-        normalise(&core),
-        "FactEnvelope differs from schemas/FactEnvelope.json"
+        &text[begin_end..end],
+        wanted,
+        "the generated section of openapi.yaml is stale; run UPDATE_API_SCHEMAS=1 cargo test -p server --test api_contract"
     );
-    for (name, def) in core["$defs"].as_object().unwrap() {
+    let doc = doc();
+    for (name, schema) in core_components() {
         assert_eq!(
-            normalise(&api[name]),
-            normalise(def),
-            "{name} differs from core's schema"
+            normalise(&doc["components"]["schemas"][&name]),
+            normalise(&schema),
+            "{name}"
         );
     }
+}
+
+/// R6: an SLI is good events over valid events. The type system and schema require at least one
+/// good-event condition, so a specification with none (a bare percentile) is not a valid SLI.
+#[test]
+fn an_sli_with_no_good_event_conditions_is_not_valid_against_the_api_schema() {
+    let doc = doc();
+    let sli = doc["x-examples"]["sli-core"].clone();
+    let v = validator(&doc, &json!({"$ref": "#/components/schemas/Sli"}));
+    assert!(
+        v.is_valid(&sli),
+        "the example SLI must be valid: {:?}",
+        v.iter_errors(&sli)
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+    );
+    let mut bare = sli.clone();
+    bare["good"]["conditions"] = json!([]);
+    assert!(
+        !v.is_valid(&bare),
+        "an SLI with no good-event conditions was accepted"
+    );
+    let mut percentile = sli;
+    percentile["good"]["conditions"] = json!([{"field": "duration_ms", "op": "p99", "value": 300}]);
+    assert!(
+        !v.is_valid(&percentile),
+        "a percentile operator was accepted"
+    );
 }
