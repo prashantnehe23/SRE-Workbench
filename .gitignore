@@ -1,0 +1,10 @@
+.env
+target/
+node_modules/
+ui/dist/
+*.db
+*.db-*
+*.relate
+backups/
+fixtures/otel-demo/repo/
+.DS_Store
