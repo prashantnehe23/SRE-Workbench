@@ -1,0 +1,1273 @@
+openapi: 3.1.0
+info:
+  title: SRE Workbench API
+  version: 0.1.0
+  summary: Local API between the workbench server and its UI.
+  description: |
+    Contract between the Rust server and the TypeScript UI. The UI client is generated from this
+    file; do not hand-write it. Changing this file, or the fact envelope it copies from `core`,
+    needs both sides updated and a line in CHANGELOG.md.
+
+    Conventions
+    - Every error has the shape `{code, message, detail}` (schema `Error`).
+    - Timestamps are unix milliseconds. Ratios are numbers from 0 to 1.
+    - Anything derived from simulation carries `origin: synthetic` and must be labelled as such (R8).
+    - All SLO, budget and burn-rate figures are computed by the server (`core`); the UI only
+      displays them (R13).
+    - A stage is `pending` until it is started. The UI may label `pending` as "not started".
+    - Operations marked `x-status: contract-only` are part of the contract but not built yet; the
+      server answers them with 501 `not_implemented`.
+servers:
+  - url: http://127.0.0.1:7878
+    description: The workbench binds to loopback only (R19).
+
+x-examples:
+  envelope: &envelope
+    source: code
+    confidence: 0.9
+    evidence_ref: "src/checkout/main.go:120-130"
+    commit: abc1234
+    stage: code
+    status: verified
+    created_at: 1764345600000
+  service-node: &service-node
+    id: "service:payment"
+    kind: service
+    name: payment
+    envelope: *envelope
+    body: {id: "service:payment", name: payment}
+  step: &step
+    id: "step:payment"
+    position: 3
+    name: Payment
+    description: The shopper pays for the cart.
+    envelope: *envelope
+  journey: &journey
+    id: "journey:checkout"
+    name: Checkout and payment
+    kind: request_response
+    description: Shopper pays for the cart at checkout.
+    business_impact: Failed payments are lost orders.
+    entry_point: frontend POST /api/checkout
+    steps: [*step]
+    envelope: *envelope
+  stage-state: &stage-state
+    stage: journey
+    status: awaiting_approval
+    failure_reason: null
+    updated_at: 1764345600000
+  service-criticality: &service-criticality
+    service: *service-node
+    score: 0.9
+    label: critical
+    overridden: false
+    inputs: {trace_share: 1.0, synchronous: true, failure_propagates: 1.0, no_alternative_path: true}
+    evidence: ["trace:abc/span:def"]
+  service-view: &service-view
+    journey_id: "journey:checkout"
+    steps: [*step]
+    services: [*service-criticality]
+    edges:
+      - kind: TRAVERSES
+        from: "step:payment"
+        to: "service:payment"
+        envelope: *envelope
+        body: {}
+  sli: &sli
+    id: "sli:payment-availability"
+    name: Payment availability
+    tenet: availability
+    valid_events: Payment requests received by the payment service.
+    good_events: Payment requests answered without a server error.
+    threshold: null
+    measured_at: "component:checkout.charge"
+    failure_modes: ["failure_mode:payment-timeout"]
+    instrumentation: Existing span `payment.charge` is enough.
+    status: proposed
+  slo-status: &slo-status
+    slo_id: "slo:payment-availability"
+    state: healthy
+    target: 0.999
+    compliance: 0.9995
+    budget_remaining_ratio: 0.5
+    budget_remaining_events: 500
+    burn_rate: 0.5
+    projected_exhaustion: null
+    origin: synthetic
+  slo: &slo
+    id: "slo:payment-availability"
+    sli_id: "sli:payment-availability"
+    name: Payment availability
+    target: 0.999
+    window_days: 30
+    approvals: [{name: Alex Rivera, role: sre, at: 1764345600000}]
+    error_budget_policy: null
+    origin: synthetic
+    created_at: 1764345600000
+  baseline: &baseline
+    p50_ms: 80
+    p95_ms: 240
+    p99_ms: 410
+    good: 9940
+    valid: 10000
+    ratio: 0.994
+    threshold: {value: 300, unit: ms}
+    threshold_explorer:
+      - {threshold: 200, ratio: 0.93}
+      - {threshold: 300, ratio: 0.994}
+    observed: null
+
+paths:
+  /api/projects:
+    get:
+      operationId: listProjects
+      summary: List projects
+      tags: [projects]
+      x-status: contract-only
+      responses:
+        "200":
+          description: All projects.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectList"}
+              example:
+                projects: [{id: p1, name: Checkout demo, created_at: 1764345600000, contains_synthetic_data: false}]
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createProject
+      summary: Create a project
+      tags: [projects]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProjectCreate"}
+            example: {name: Checkout demo}
+      responses:
+        "201":
+          description: The new project.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+              example: {id: p1, name: Checkout demo, created_at: 1764345600000, contains_synthetic_data: false}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: getProject
+      summary: Get a project
+      tags: [projects]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+              example: {id: p1, name: Checkout demo, created_at: 1764345600000, contains_synthetic_data: true}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journeys:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: listJourneys
+      summary: List journeys of a project
+      tags: [journeys]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The journeys.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/JourneyList"}
+              example: {journeys: [*journey]}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createJourney
+      summary: Describe a journey (stage 1); the model proposes its steps
+      tags: [journeys]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/JourneyCreate"}
+            example:
+              name: Checkout and payment
+              kind: request_response
+              description: Shopper pays for the cart at checkout.
+              business_impact: Failed payments are lost orders.
+              entry_point: frontend POST /api/checkout
+      responses:
+        "201":
+          description: The journey with its proposed steps.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Journey"}
+              example: *journey
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journeys/{journeyId}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/JourneyId"}]
+    get:
+      operationId: getJourney
+      summary: Get a journey
+      tags: [journeys]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The journey.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Journey"}
+              example: *journey
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/stages:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: listStages
+      summary: Status of all nine stages
+      tags: [stages]
+      x-status: contract-only
+      responses:
+        "200":
+          description: One entry per stage, in pipeline order.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StageList"}
+              example:
+                stages:
+                  - *stage-state
+                  - {stage: topology, status: pending, failure_reason: null, updated_at: null}
+                  - {stage: code, status: pending, failure_reason: null, updated_at: null}
+                  - {stage: service_view, status: pending, failure_reason: null, updated_at: null}
+                  - {stage: fmea, status: pending, failure_reason: null, updated_at: null}
+                  - {stage: sli, status: pending, failure_reason: null, updated_at: null}
+                  - {stage: baseline, status: pending, failure_reason: null, updated_at: null}
+                  - {stage: slo, status: pending, failure_reason: null, updated_at: null}
+                  - {stage: dashboard, status: pending, failure_reason: null, updated_at: null}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/stages/{stage}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/StageParam"}]
+    get:
+      operationId: getStage
+      summary: Status of one stage
+      tags: [stages]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The stage state.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StageState"}
+              example: *stage-state
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/stages/{stage}/start:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/StageParam"}]
+    post:
+      operationId: startStage
+      summary: Start (or resume) a stage
+      description: |
+        Returns 409 `stage_blocked` if the previous stage is not approved (R4), for example when
+        starting topology before the journey is approved.
+      tags: [stages]
+      x-status: contract-only
+      responses:
+        "202":
+          description: Accepted; the stage is now running.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StageState"}
+              example: {stage: topology, status: running, failure_reason: null, updated_at: 1764345600000}
+        "409": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/stages/{stage}/result:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/StageParam"}]
+    get:
+      operationId: getStageResult
+      summary: The facts a stage produced, for review
+      tags: [stages]
+      x-status: contract-only
+      responses:
+        "200":
+          description: Nodes and edges written by the stage, with their status.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StageResult"}
+              example:
+                stage: topology
+                status: awaiting_approval
+                nodes: [*service-node]
+                edges: []
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/stages/{stage}/approve:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/StageParam"}]
+    post:
+      operationId: approveStage
+      summary: Approve a stage's output (R4)
+      tags: [stages]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Decision"}
+            example: {approver_name: Alex Rivera, approver_role: SRE, comment: null}
+      responses:
+        "200":
+          description: The stage is now approved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StageState"}
+              example: {stage: journey, status: approved, failure_reason: null, updated_at: 1764345600000}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/stages/{stage}/reject:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/StageParam"}]
+    post:
+      operationId: rejectStage
+      summary: Reject a stage's output; it returns to pending and its facts are marked rejected
+      tags: [stages]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Decision"}
+            example: {approver_name: Alex Rivera, approver_role: SRE, comment: Steps are missing the confirmation page.}
+      responses:
+        "200":
+          description: The stage is back to pending.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StageState"}
+              example: {stage: journey, status: pending, failure_reason: null, updated_at: 1764345600000}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/graph/topology:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: getTopology
+      summary: The service graph, with conflicts between sources
+      tags: [graph]
+      x-status: contract-only
+      responses:
+        "200":
+          description: Services and call edges with their facts.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Topology"}
+              example:
+                nodes: [*service-node]
+                edges: []
+                conflicts: []
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journeys/{journeyId}/service-view:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/JourneyId"}]
+    get:
+      operationId: getServiceView
+      summary: The journey's part of the graph with a criticality score per service
+      tags: [graph]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The service view.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServiceView"}
+              example: *service-view
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journeys/{journeyId}/service-view/{serviceId}/override:
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {$ref: "#/components/parameters/JourneyId"}
+      - {$ref: "#/components/parameters/ServiceId"}
+    put:
+      operationId: overrideServiceLabel
+      summary: Override a service's critical or not-critical label, with a reason
+      tags: [graph]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServiceOverride"}
+            example: {label: critical, reason: Handles refunds as well, actor: Alex Rivera}
+      responses:
+        "200":
+          description: The service with its new label; recorded as a human fact and audited.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServiceCriticality"}
+              example: *service-criticality
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journeys/{journeyId}/fmea:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/JourneyId"}]
+    get:
+      operationId: getFmea
+      summary: Failure modes with severity, occurrence, detection and risk priority number
+      tags: [fmea]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The FMEA rows, highest risk first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Fmea"}
+              example:
+                rows:
+                  - failure_mode:
+                      id: "failure_mode:payment-timeout"
+                      kind: failure_mode
+                      name: Payment call times out
+                      envelope: *envelope
+                      body: {}
+                    component_id: "component:checkout.charge"
+                    effect: The order fails and the shopper sees an error.
+                    cause: The payment provider is slow.
+                    tenet: latency
+                    severity: 9
+                    occurrence: 6
+                    detection: 8
+                    rpn: 432
+                    evidence: ["src/checkout/main.go:120-130"]
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journeys/{journeyId}/fmea/{failureModeId}:
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {$ref: "#/components/parameters/JourneyId"}
+      - {$ref: "#/components/parameters/FailureModeId"}
+    patch:
+      operationId: updateFmeaScores
+      summary: Edit the scores of one failure mode (audited)
+      tags: [fmea]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/FmeaScoreUpdate"}
+            example: {actor: Alex Rivera, severity: 9}
+      responses:
+        "200":
+          description: The updated row.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FmeaRow"}
+              example:
+                failure_mode:
+                  id: "failure_mode:payment-timeout"
+                  kind: failure_mode
+                  name: Payment call times out
+                  envelope: *envelope
+                  body: {}
+                component_id: "component:checkout.charge"
+                effect: The order fails and the shopper sees an error.
+                cause: The payment provider is slow.
+                tenet: latency
+                severity: 9
+                occurrence: 6
+                detection: 8
+                rpn: 432
+                evidence: ["src/checkout/main.go:120-130"]
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slis:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: listSlis
+      summary: Proposed and approved SLIs
+      tags: [slis]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The SLIs.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SliList"}
+              example: {slis: [*sli]}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slis/{sliId}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SliId"}]
+    patch:
+      operationId: updateSli
+      summary: Edit or drop an SLI (audited)
+      tags: [slis]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SliUpdate"}
+            example: {actor: Alex Rivera, threshold: {value: 300, unit: ms}}
+      responses:
+        "200":
+          description: The updated SLI.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Sli"}
+              example: *sli
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slis/{sliId}/evidence-trail:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SliId"}]
+    get:
+      operationId: getEvidenceTrail
+      summary: From an SLI back to its SLO, failure modes and evidence
+      tags: [slis]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The trail.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EvidenceTrail"}
+              example:
+                sli:
+                  id: "sli:payment-availability"
+                  kind: sli
+                  name: Payment availability
+                  envelope: *envelope
+                  body: {}
+                slo: null
+                failure_modes: []
+                evidence: []
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slis/{sliId}/slo-options:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SliId"}]
+    get:
+      operationId: getSloOptions
+      summary: Cautious, balanced and ambitious targets for an approved SLI
+      tags: [slos]
+      x-status: contract-only
+      responses:
+        "200":
+          description: Three options computed from the baseline.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SloOptions"}
+              example:
+                sli_id: "sli:payment-availability"
+                origin: synthetic
+                requires_production_observation: true
+                options:
+                  - {name: cautious, target: 0.99, budget_events: 100, budget_minutes: 432, baseline_outcome: Met in the baseline run.}
+                  - {name: balanced, target: 0.995, budget_events: 50, budget_minutes: 216, baseline_outcome: Met in the baseline run.}
+                  - {name: ambitious, target: 0.999, budget_events: 10, budget_minutes: 43.2, baseline_outcome: Missed in the baseline run.}
+                explanation: Based on a synthetic baseline; observe production before committing.
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/simulations:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    post:
+      operationId: createSimulation
+      summary: Run a baseline simulation for an approved SLI
+      description: |
+        The load generator is open-loop and refuses targets that are not on the allowlist (loopback
+        by default); that refusal is a 422 `target_not_allowed` (R16). Results are synthetic (R8).
+      tags: [simulations]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SimulationCreate"}
+            example: {sli_id: "sli:payment-availability", arrival_rate_per_second: 100, duration_seconds: 60, target: "http://127.0.0.1:8081"}
+      responses:
+        "202":
+          description: The simulation was accepted and is running.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Simulation"}
+              example: {id: sim1, sli_id: "sli:payment-availability", status: running, origin: synthetic, baseline: null, failure_reason: null}
+        "422": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/simulations/{simulationId}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SimulationId"}]
+    get:
+      operationId: getSimulation
+      summary: A simulation and its baseline report
+      tags: [simulations]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The simulation; `baseline` is set once it is done.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Simulation"}
+              example: {id: sim1, sli_id: "sli:payment-availability", status: done, origin: synthetic, baseline: *baseline, failure_reason: null}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slos:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: listSlos
+      summary: Agreed SLOs
+      tags: [slos]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The SLOs.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SloList"}
+              example: {slos: [*slo]}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createSlo
+      summary: Record an agreed SLO with who agreed it
+      description: |
+        Requires an approved SLI (409 `sli_not_approved`) and at least one named approver
+        (422 `approver_required`). The window is always 30 days rolling (R7).
+      tags: [slos]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SloCreate"}
+            example:
+              sli_id: "sli:payment-availability"
+              target: 0.999
+              approvals: [{name: Alex Rivera, role: sre}]
+      responses:
+        "201":
+          description: The SLO.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Slo"}
+              example: *slo
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slos/{sloId}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SloId"}]
+    get:
+      operationId: getSlo
+      summary: One SLO
+      tags: [slos]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The SLO.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Slo"}
+              example: *slo
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      operationId: updateSlo
+      summary: Edit the error budget policy (audited)
+      tags: [slos]
+      x-status: contract-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SloUpdate"}
+            example: {actor: Alex Rivera, error_budget_policy: "When the budget is spent, freeze feature releases."}
+      responses:
+        "200":
+          description: The updated SLO.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Slo"}
+              example: *slo
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slos/{sloId}/export:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SloId"}]
+    get:
+      operationId: exportSlo
+      summary: Export an SLO as OpenSLO YAML or Prometheus rules (R15)
+      description: Exports of synthetic-only SLOs carry an annotation saying so (R8).
+      tags: [exports]
+      x-status: contract-only
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema: {type: string, enum: [openslo, prometheus]}
+          example: openslo
+      responses:
+        "200":
+          description: The export as YAML text.
+          content:
+            application/yaml:
+              schema: {type: string}
+              example: "apiVersion: openslo/v1\n"
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journeys/{journeyId}/dashboard:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/JourneyId"}]
+    get:
+      operationId: getDashboard
+      summary: Journey, service view, measurement markers and SLO status in one call
+      description: |
+        `slo_status` values are computed by the server (R13). `state: no_data` is returned instead
+        of 100% when there are no valid events.
+      tags: [dashboard]
+      x-status: contract-only
+      responses:
+        "200":
+          description: The dashboard.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Dashboard"}
+              example:
+                contains_synthetic_data: true
+                journey: *journey
+                service_view: *service-view
+                markers: [{component_id: "component:checkout.charge", sli_id: "sli:payment-availability", slo_id: "slo:payment-availability", state: healthy}]
+                slo_status: [*slo-status]
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/metrics:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: getMetrics
+      summary: How reliable the workbench's own output was, per stage
+      tags: [metrics]
+      x-status: contract-only
+      responses:
+        "200":
+          description: Run metrics.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Metrics"}
+              example:
+                stages:
+                  - {stage: code, evidence_coverage: 0.93, schema_validity_rate: 1.0, human_acceptance_rate: 0.8, model_latency_ms: 2100, input_tokens: 9800, output_tokens: 1200, cost_usd: 0.21}
+        default: {$ref: "#/components/responses/Error"}
+
+components:
+  parameters:
+    ProjectId: {name: projectId, in: path, required: true, schema: {type: string, minLength: 1}}
+    JourneyId: {name: journeyId, in: path, required: true, schema: {type: string, minLength: 1}}
+    StageParam: {name: stage, in: path, required: true, schema: {$ref: "#/components/schemas/Stage"}}
+    FailureModeId: {name: failureModeId, in: path, required: true, schema: {type: string, minLength: 1}}
+    SliId: {name: sliId, in: path, required: true, schema: {type: string, minLength: 1}}
+    SloId: {name: sloId, in: path, required: true, schema: {type: string, minLength: 1}}
+    SimulationId: {name: simulationId, in: path, required: true, schema: {type: string, minLength: 1}}
+    ServiceId: {name: serviceId, in: path, required: true, schema: {type: string, minLength: 1}}
+
+  responses:
+    Error:
+      description: Any error. Common codes include not_found, method_not_allowed, invalid_request, illegal_transition, stage_blocked, conflict, schema_invalid, cost_cap, missing_api_key, sli_not_approved, approver_required, target_not_allowed, not_implemented.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {code: not_found, message: Project p1 does not exist., detail: null}
+
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, detail]
+      properties:
+        code: {type: string, description: Stable machine-readable code in snake_case.}
+        message: {type: string, description: A sentence a person can read.}
+        detail: {description: Anything that helps, such as validation errors; null when there is nothing to add.}
+
+    # ---- Copies of the fact envelope schemas from `core` (see schemas/). A test keeps them equal.
+    Source:
+      type: string
+      enum: [trace, code, manifest, doc, llm, human]
+    Status:
+      type: string
+      enum: [proposed, verified, approved, rejected]
+    Stage:
+      type: string
+      enum: [journey, topology, code, service_view, fmea, sli, baseline, slo, dashboard]
+    Confidence:
+      type: number
+      minimum: 0.0
+      maximum: 1.0
+    EvidenceRef:
+      type: string
+      minLength: 1
+    Timestamp:
+      type: integer
+      format: int64
+    FactEnvelope:
+      type: object
+      additionalProperties: false
+      required: [source, confidence, evidence_ref, stage, status, created_at]
+      properties:
+        source: {$ref: "#/components/schemas/Source"}
+        confidence: {$ref: "#/components/schemas/Confidence"}
+        evidence_ref: {$ref: "#/components/schemas/EvidenceRef"}
+        commit: {type: [string, "null"]}
+        stage: {$ref: "#/components/schemas/Stage"}
+        status: {$ref: "#/components/schemas/Status"}
+        created_at: {$ref: "#/components/schemas/Timestamp"}
+
+    # ---- Vocabulary
+    StageStatus:
+      type: string
+      enum: [pending, running, awaiting_approval, approved, failed]
+    JourneyKind:
+      type: string
+      enum: [request_response, data_pipeline, storage]
+    NodeKind:
+      type: string
+      enum: [journey, step, service, component, external_dependency, failure_mode, sli, slo, evidence]
+    EdgeKind:
+      type: string
+      enum: [TRAVERSES, CALLS, HAS, AFFECTS, MEASURED_AT, DETECTS, TARGETS, SUPPORTED_BY]
+    Tenet:
+      type: string
+      enum: [availability, latency, throughput, coverage, correctness, quality, freshness, durability]
+    Origin:
+      type: string
+      enum: [synthetic, observed]
+      description: Anything from simulation is synthetic and must be labelled so (R8).
+    BudgetState:
+      type: string
+      enum: [healthy, burning, exhausted, no_data]
+
+    # ---- Projects and journeys
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, name, created_at, contains_synthetic_data]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        created_at: {$ref: "#/components/schemas/Timestamp"}
+        contains_synthetic_data: {type: boolean, description: Drives the persistent synthetic-data indicator (R8).}
+    ProjectList:
+      type: object
+      additionalProperties: false
+      required: [projects]
+      properties:
+        projects: {type: array, items: {$ref: "#/components/schemas/Project"}}
+    ProjectCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+    JourneyStep:
+      type: object
+      additionalProperties: false
+      required: [id, position, name, description, envelope]
+      properties:
+        id: {type: string}
+        position: {type: integer, minimum: 1}
+        name: {type: string}
+        description: {type: string}
+        envelope: {$ref: "#/components/schemas/FactEnvelope"}
+    Journey:
+      type: object
+      additionalProperties: false
+      required: [id, name, kind, description, business_impact, entry_point, steps, envelope]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        kind: {$ref: "#/components/schemas/JourneyKind"}
+        description: {type: string}
+        business_impact: {type: string}
+        entry_point: {type: string}
+        steps: {type: array, items: {$ref: "#/components/schemas/JourneyStep"}}
+        envelope: {$ref: "#/components/schemas/FactEnvelope"}
+    JourneyList:
+      type: object
+      additionalProperties: false
+      required: [journeys]
+      properties:
+        journeys: {type: array, items: {$ref: "#/components/schemas/Journey"}}
+    JourneyCreate:
+      type: object
+      additionalProperties: false
+      required: [name, kind, description, business_impact, entry_point]
+      properties:
+        name: {type: string, minLength: 1}
+        kind: {$ref: "#/components/schemas/JourneyKind"}
+        description: {type: string, minLength: 1}
+        business_impact: {type: string}
+        entry_point: {type: string, minLength: 1}
+
+    # ---- Stages and graph
+    StageState:
+      type: object
+      additionalProperties: false
+      required: [stage, status, failure_reason, updated_at]
+      properties:
+        stage: {$ref: "#/components/schemas/Stage"}
+        status: {$ref: "#/components/schemas/StageStatus"}
+        failure_reason: {type: [string, "null"], description: "For example cost_cap or schema_invalid."}
+        updated_at: {type: [integer, "null"], format: int64}
+    StageList:
+      type: object
+      additionalProperties: false
+      required: [stages]
+      properties:
+        stages: {type: array, minItems: 9, maxItems: 9, items: {$ref: "#/components/schemas/StageState"}}
+    FactNode:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, envelope, body]
+      properties:
+        id: {type: string}
+        kind: {$ref: "#/components/schemas/NodeKind"}
+        name: {type: string}
+        envelope: {$ref: "#/components/schemas/FactEnvelope"}
+        body: {type: object, description: The node as stored; its shape is the `core` type for `kind` (see schemas/).}
+    FactEdge:
+      type: object
+      additionalProperties: false
+      required: [kind, from, to, envelope, body]
+      properties:
+        kind: {$ref: "#/components/schemas/EdgeKind"}
+        from: {type: string}
+        to: {type: string}
+        envelope: {$ref: "#/components/schemas/FactEnvelope"}
+        body: {type: object}
+    StageResult:
+      type: object
+      additionalProperties: false
+      required: [stage, status, nodes, edges]
+      properties:
+        stage: {$ref: "#/components/schemas/Stage"}
+        status: {$ref: "#/components/schemas/StageStatus"}
+        nodes: {type: array, items: {$ref: "#/components/schemas/FactNode"}}
+        edges: {type: array, items: {$ref: "#/components/schemas/FactEdge"}}
+    Decision:
+      type: object
+      additionalProperties: false
+      required: [approver_name, approver_role, comment]
+      properties:
+        approver_name: {type: string, minLength: 1}
+        approver_role: {type: string, minLength: 1}
+        comment: {type: [string, "null"]}
+    Conflict:
+      type: object
+      additionalProperties: false
+      required: [id, winning_fact, losing_fact, reason]
+      properties:
+        id: {type: string}
+        winning_fact: {type: string}
+        losing_fact: {type: string}
+        reason: {type: string}
+    Topology:
+      type: object
+      additionalProperties: false
+      required: [nodes, edges, conflicts]
+      properties:
+        nodes: {type: array, items: {$ref: "#/components/schemas/FactNode"}}
+        edges: {type: array, items: {$ref: "#/components/schemas/FactEdge"}}
+        conflicts: {type: array, items: {$ref: "#/components/schemas/Conflict"}}
+    CriticalityInputs:
+      type: object
+      additionalProperties: false
+      required: [trace_share, synchronous, failure_propagates, no_alternative_path]
+      properties:
+        trace_share: {type: number, minimum: 0, maximum: 1}
+        synchronous: {type: boolean}
+        failure_propagates: {type: number, minimum: 0, maximum: 1, description: "1 no fallback, 0.5 unknown, 0 fallback present."}
+        no_alternative_path: {type: boolean}
+    ServiceCriticality:
+      type: object
+      additionalProperties: false
+      required: [service, score, label, overridden, inputs, evidence]
+      properties:
+        service: {$ref: "#/components/schemas/FactNode"}
+        score: {type: number, minimum: 0, maximum: 1, description: The criticality score (not a machine-learning output; R20).}
+        label: {type: string, enum: [critical, not_critical]}
+        overridden: {type: boolean}
+        inputs: {$ref: "#/components/schemas/CriticalityInputs"}
+        evidence: {type: array, items: {type: string}}
+    ServiceView:
+      type: object
+      additionalProperties: false
+      required: [journey_id, steps, services, edges]
+      properties:
+        journey_id: {type: string}
+        steps: {type: array, items: {$ref: "#/components/schemas/JourneyStep"}}
+        services: {type: array, items: {$ref: "#/components/schemas/ServiceCriticality"}}
+        edges: {type: array, items: {$ref: "#/components/schemas/FactEdge"}}
+    ServiceOverride:
+      type: object
+      additionalProperties: false
+      required: [label, reason, actor]
+      properties:
+        label: {type: string, enum: [critical, not_critical]}
+        reason: {type: string, minLength: 1}
+        actor: {type: string, minLength: 1}
+
+    # ---- FMEA and SLIs
+    FmeaRow:
+      type: object
+      additionalProperties: false
+      required: [failure_mode, component_id, effect, cause, tenet, severity, occurrence, detection, rpn, evidence]
+      properties:
+        failure_mode: {$ref: "#/components/schemas/FactNode"}
+        component_id: {type: string}
+        effect: {type: string}
+        cause: {type: string}
+        tenet: {$ref: "#/components/schemas/Tenet"}
+        severity: {type: integer, minimum: 1, maximum: 10}
+        occurrence: {type: integer, minimum: 1, maximum: 10}
+        detection: {type: integer, minimum: 1, maximum: 10}
+        rpn: {type: integer, minimum: 1, maximum: 1000, description: Risk priority number = severity x occurrence x detection.}
+        evidence: {type: array, items: {type: string}}
+    Fmea:
+      type: object
+      additionalProperties: false
+      required: [rows]
+      properties:
+        rows: {type: array, items: {$ref: "#/components/schemas/FmeaRow"}}
+    FmeaScoreUpdate:
+      type: object
+      additionalProperties: false
+      required: [actor]
+      properties:
+        actor: {type: string, minLength: 1}
+        severity: {type: integer, minimum: 1, maximum: 10}
+        occurrence: {type: integer, minimum: 1, maximum: 10}
+        detection: {type: integer, minimum: 1, maximum: 10}
+    Threshold:
+      type: object
+      additionalProperties: false
+      required: [value, unit]
+      properties:
+        value: {type: number}
+        unit: {type: string}
+    Sli:
+      type: object
+      additionalProperties: false
+      required: [id, name, tenet, valid_events, good_events, threshold, measured_at, failure_modes, instrumentation, status]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        tenet: {$ref: "#/components/schemas/Tenet"}
+        valid_events: {type: string, description: What counts as a valid event (the denominator).}
+        good_events: {type: string, description: What counts as a good event (the numerator).}
+        threshold:
+          anyOf: [{$ref: "#/components/schemas/Threshold"}, {type: "null"}]
+        measured_at: {type: string, description: Id of the component where it is measured.}
+        failure_modes: {type: array, items: {type: string}}
+        instrumentation: {type: string, description: What telemetry exists or must be added.}
+        status: {$ref: "#/components/schemas/Status"}
+    SliList:
+      type: object
+      additionalProperties: false
+      required: [slis]
+      properties:
+        slis: {type: array, items: {$ref: "#/components/schemas/Sli"}}
+    SliUpdate:
+      type: object
+      additionalProperties: false
+      required: [actor]
+      properties:
+        actor: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+        valid_events: {type: string, minLength: 1}
+        good_events: {type: string, minLength: 1}
+        threshold:
+          anyOf: [{$ref: "#/components/schemas/Threshold"}, {type: "null"}]
+        dropped: {type: boolean}
+    EvidenceTrail:
+      type: object
+      additionalProperties: false
+      required: [sli, slo, failure_modes, evidence]
+      properties:
+        sli: {$ref: "#/components/schemas/FactNode"}
+        slo:
+          anyOf: [{$ref: "#/components/schemas/FactNode"}, {type: "null"}]
+        failure_modes: {type: array, items: {$ref: "#/components/schemas/FactNode"}}
+        evidence: {type: array, items: {$ref: "#/components/schemas/FactNode"}}
+
+    # ---- Simulation, SLO and dashboard
+    SimulationCreate:
+      type: object
+      additionalProperties: false
+      required: [sli_id, arrival_rate_per_second, duration_seconds]
+      properties:
+        sli_id: {type: string}
+        arrival_rate_per_second: {type: number, exclusiveMinimum: 0, maximum: 500}
+        duration_seconds: {type: integer, minimum: 1}
+        target: {type: [string, "null"], description: Must be on the allowlist; the default allowlist is loopback (R16).}
+    ThresholdPoint:
+      type: object
+      additionalProperties: false
+      required: [threshold, ratio]
+      properties:
+        threshold: {type: number}
+        ratio: {type: [number, "null"]}
+    ObservedRatio:
+      type: object
+      additionalProperties: false
+      required: [ratio, valid]
+      properties:
+        ratio: {type: [number, "null"]}
+        valid: {type: integer, minimum: 0}
+    Baseline:
+      type: object
+      additionalProperties: false
+      required: [p50_ms, p95_ms, p99_ms, good, valid, ratio, threshold, threshold_explorer, observed]
+      properties:
+        p50_ms: {type: number, description: Percentiles are for display only (R6).}
+        p95_ms: {type: number}
+        p99_ms: {type: number}
+        good: {type: integer, minimum: 0}
+        valid: {type: integer, minimum: 0}
+        ratio: {type: [number, "null"], description: good / valid; null when there are no valid events.}
+        threshold:
+          anyOf: [{$ref: "#/components/schemas/Threshold"}, {type: "null"}]
+        threshold_explorer: {type: array, items: {$ref: "#/components/schemas/ThresholdPoint"}}
+        observed:
+          anyOf: [{$ref: "#/components/schemas/ObservedRatio"}, {type: "null"}]
+    Simulation:
+      type: object
+      additionalProperties: false
+      required: [id, sli_id, status, origin, baseline, failure_reason]
+      properties:
+        id: {type: string}
+        sli_id: {type: string}
+        status: {type: string, enum: [running, done, failed, aborted]}
+        origin: {type: string, const: synthetic}
+        baseline:
+          anyOf: [{$ref: "#/components/schemas/Baseline"}, {type: "null"}]
+        failure_reason: {type: [string, "null"]}
+    SloOption:
+      type: object
+      additionalProperties: false
+      required: [name, target, budget_events, budget_minutes, baseline_outcome]
+      properties:
+        name: {type: string, enum: [cautious, balanced, ambitious]}
+        target: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+        budget_events: {type: [integer, "null"]}
+        budget_minutes: {type: number}
+        baseline_outcome: {type: string}
+    SloOptions:
+      type: object
+      additionalProperties: false
+      required: [sli_id, origin, requires_production_observation, options, explanation]
+      properties:
+        sli_id: {type: string}
+        origin: {$ref: "#/components/schemas/Origin"}
+        requires_production_observation: {type: boolean}
+        options: {type: array, minItems: 3, maxItems: 3, items: {$ref: "#/components/schemas/SloOption"}}
+        explanation: {type: string}
+    SloApproval:
+      type: object
+      additionalProperties: false
+      required: [name, role, at]
+      properties:
+        name: {type: string, minLength: 1}
+        role: {type: string, enum: [sre, development, business]}
+        at: {$ref: "#/components/schemas/Timestamp"}
+    Slo:
+      type: object
+      additionalProperties: false
+      required: [id, sli_id, name, target, window_days, approvals, error_budget_policy, origin, created_at]
+      properties:
+        id: {type: string}
+        sli_id: {type: string}
+        name: {type: string}
+        target: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+        window_days: {type: integer, const: 30, description: Always 30 days rolling (R7).}
+        approvals: {type: array, minItems: 1, items: {$ref: "#/components/schemas/SloApproval"}}
+        error_budget_policy: {type: [string, "null"]}
+        origin: {$ref: "#/components/schemas/Origin"}
+        created_at: {$ref: "#/components/schemas/Timestamp"}
+    SloList:
+      type: object
+      additionalProperties: false
+      required: [slos]
+      properties:
+        slos: {type: array, items: {$ref: "#/components/schemas/Slo"}}
+    SloCreate:
+      type: object
+      additionalProperties: false
+      required: [sli_id, target, approvals]
+      properties:
+        sli_id: {type: string}
+        target: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+        approvals:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, role]
+            properties:
+              name: {type: string, minLength: 1}
+              role: {type: string, enum: [sre, development, business]}
+        error_budget_policy: {type: [string, "null"]}
+    SloUpdate:
+      type: object
+      additionalProperties: false
+      required: [actor, error_budget_policy]
+      properties:
+        actor: {type: string, minLength: 1}
+        error_budget_policy: {type: string}
+    SloStatus:
+      type: object
+      additionalProperties: false
+      required: [slo_id, state, target, compliance, budget_remaining_ratio, budget_remaining_events, burn_rate, projected_exhaustion, origin]
+      properties:
+        slo_id: {type: string}
+        state: {$ref: "#/components/schemas/BudgetState"}
+        target: {type: number}
+        compliance: {type: [number, "null"], description: 30-day rolling; null means no data, never 100%.}
+        budget_remaining_ratio: {type: [number, "null"], maximum: 1}
+        budget_remaining_events: {type: [integer, "null"]}
+        burn_rate: {type: [number, "null"]}
+        projected_exhaustion: {type: [integer, "null"], format: int64, description: Unix milliseconds; null when the budget is not being consumed.}
+        origin: {$ref: "#/components/schemas/Origin"}
+    Marker:
+      type: object
+      additionalProperties: false
+      required: [component_id, sli_id, slo_id, state]
+      properties:
+        component_id: {type: string}
+        sli_id: {type: string}
+        slo_id: {type: [string, "null"]}
+        state: {$ref: "#/components/schemas/BudgetState"}
+    Dashboard:
+      type: object
+      additionalProperties: false
+      required: [contains_synthetic_data, journey, service_view, markers, slo_status]
+      properties:
+        contains_synthetic_data: {type: boolean}
+        journey: {$ref: "#/components/schemas/Journey"}
+        service_view: {$ref: "#/components/schemas/ServiceView"}
+        markers: {type: array, items: {$ref: "#/components/schemas/Marker"}}
+        slo_status: {type: array, items: {$ref: "#/components/schemas/SloStatus"}}
+    StageMetrics:
+      type: object
+      additionalProperties: false
+      required: [stage, evidence_coverage, schema_validity_rate, human_acceptance_rate, model_latency_ms, input_tokens, output_tokens, cost_usd]
+      properties:
+        stage: {$ref: "#/components/schemas/Stage"}
+        evidence_coverage: {type: [number, "null"]}
+        schema_validity_rate: {type: [number, "null"]}
+        human_acceptance_rate: {type: [number, "null"]}
+        model_latency_ms: {type: [number, "null"]}
+        input_tokens: {type: integer, minimum: 0}
+        output_tokens: {type: integer, minimum: 0}
+        cost_usd: {type: number, minimum: 0}
+    Metrics:
+      type: object
+      additionalProperties: false
+      required: [stages]
+      properties:
+        stages: {type: array, items: {$ref: "#/components/schemas/StageMetrics"}}

@@ -6,7 +6,8 @@ CARGO := $(or $(shell command -v cargo 2>/dev/null),$(HOME)/.cargo/bin/cargo)
 
 .PHONY: check rust-check wasm-check ui-check
 
-check: rust-check wasm-check ui-check
+# The UI is built first: the server embeds ui/dist.
+check: ui-check rust-check wasm-check
 
 rust-check:
 	$(CARGO) fmt --all -- --check
@@ -18,4 +19,4 @@ wasm-check:
 	$(CARGO) build -p core --target wasm32-unknown-unknown
 
 ui-check:
-	cd ui && npm ci --no-audit --no-fund && npm run lint && npm run typecheck && npm test
+	cd ui && npm ci --no-audit --no-fund && npm run lint && npm run typecheck && npm test && npm run build

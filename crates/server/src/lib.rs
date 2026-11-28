@@ -1,21 +1,91 @@
-//! HTTP server for the workbench.
+//! HTTP server for the workbench: the JSON API described by `api/openapi.yaml` and the embedded UI.
 //!
-//! R19: the server binds to loopback only. The default address is a constant so
-//! a test can assert it; later stories add the API and embedded UI (S0.5).
+//! R19: the server only binds to loopback. [`bind`] refuses any other address.
 
-use std::net::{Ipv4Addr, SocketAddr};
+mod error;
+mod routes;
+pub mod ui;
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use axum::Router;
-use axum::response::Html;
-use axum::routing::get;
+use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{MethodFilter, MethodRouter};
+use tokio::net::TcpListener;
+
+pub use error::{ApiError, ServerError};
+pub use routes::{ROUTES, Route};
 
 /// Default listen address: loopback only (R19).
-pub const DEFAULT_ADDR: SocketAddr =
-    SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 7878);
+pub const DEFAULT_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 7878);
 
-const PLACEHOLDER_PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>SRE Workbench</title></head>\n<body><h1>SRE Workbench</h1><p>Placeholder page. The UI is added in a later story.</p></body>\n</html>\n";
+/// Listen on `addr`, but only if it is a loopback address (R19).
+pub async fn bind(addr: SocketAddr) -> Result<TcpListener, ServerError> {
+    if !addr.ip().is_loopback() {
+        return Err(ServerError::NotLoopback { addr });
+    }
+    TcpListener::bind(addr)
+        .await
+        .map_err(|e| ServerError::Bind {
+            addr,
+            message: e.to_string(),
+        })
+}
 
-/// Build the application router.
+fn filter(method: &str) -> MethodFilter {
+    match method {
+        "GET" => MethodFilter::GET,
+        "POST" => MethodFilter::POST,
+        "PUT" => MethodFilter::PUT,
+        "PATCH" => MethodFilter::PATCH,
+        _ => MethodFilter::DELETE,
+    }
+}
+
+/// Everything that is not an API route: embedded UI files, or the standard 404.
+async fn fallback(method: Method, uri: Uri) -> Response {
+    let path = uri.path();
+    if path.starts_with("/api/") || path == "/api" {
+        return ApiError::not_found(format!("no such API path: {path}")).into_response();
+    }
+    if method != Method::GET && method != Method::HEAD {
+        return ApiError::method_not_allowed(&method, path).into_response();
+    }
+    let name = match path.trim_start_matches('/') {
+        "" => "index.html",
+        other => other,
+    };
+    match ui::asset(name) {
+        Some(asset) => (
+            StatusCode::OK,
+            [(axum::http::header::CONTENT_TYPE, asset.mime)],
+            asset.bytes,
+        )
+            .into_response(),
+        None => ApiError::not_found(format!("no such file: {path}")).into_response(),
+    }
+}
+
+/// Build the application router: every route in [`ROUTES`] (all answering 501 `not_implemented`
+/// until its epic builds it), the embedded UI, and JSON errors for everything else.
 pub fn app() -> Router {
-    Router::new().route("/", get(|| async { Html(PLACEHOLDER_PAGE) }))
+    let mut by_path: std::collections::BTreeMap<&str, MethodRouter> =
+        std::collections::BTreeMap::new();
+    for route in ROUTES {
+        let operation_id = route.operation_id;
+        let handler =
+            move || async move { ApiError::not_implemented(operation_id).into_response() };
+        let router = by_path.remove(route.path).unwrap_or_default();
+        by_path.insert(route.path, router.on(filter(route.method), handler));
+    }
+    let mut router = Router::new();
+    for (path, method_router) in by_path {
+        router = router.route(path, method_router);
+    }
+    router
+        .method_not_allowed_fallback(|method: Method, uri: Uri| async move {
+            ApiError::method_not_allowed(&method, uri.path()).into_response()
+        })
+        .fallback(fallback)
 }

@@ -10,8 +10,13 @@ workspace = true
 
 [dependencies]
 axum = "0.8"
+rust-embed = { version = "8", features = ["debug-embed", "interpolate-folder-path", "mime-guess"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
+jsonschema = { version = "0.63", default-features = false }
+serde_yaml_ng = "0.10"
 tower = { version = "0.5", features = ["util"] }

@@ -11,13 +11,12 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run() -> Result<(), String> {
-    let addr = server::DEFAULT_ADDR;
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("cannot bind {addr}: {e}"))?;
-    println!("SRE Workbench listening on http://{addr}");
-    axum::serve(listener, server::app())
-        .await
-        .map_err(|e| format!("server error: {e}"))
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = server::bind(server::DEFAULT_ADDR).await?;
+    println!(
+        "SRE Workbench listening on http://{}",
+        listener.local_addr()?
+    );
+    axum::serve(listener, server::app()).await?;
+    Ok(())
 }
