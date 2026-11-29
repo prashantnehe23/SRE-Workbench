@@ -999,3 +999,58 @@ fn the_last_boundary_sli_cannot_be_dropped() {
     );
     assert_eq!(get(&w, AVAIL).1, Status::Verified);
 }
+
+#[test]
+fn an_edit_cannot_make_the_last_boundary_sli_a_component_one() {
+    let w = staged();
+    // Two boundary SLIs: one may move to component scope (there are then 1 boundary and 2 component SLIs)...
+    let mut e = empty_edit();
+    e.scope = Some(SliScope::Component);
+    do_edit(&w, LAT, e.clone(), "A").unwrap();
+    // ...but the last boundary SLI stays a boundary SLI.
+    let err = do_edit(&w, AVAIL, e, "A").unwrap_err();
+    assert!(
+        matches!(err, SliEditError::Invalid(ref m) if m.contains("boundary")),
+        "{err}"
+    );
+    assert_eq!(get(&w, AVAIL).0.scope, SliScope::Boundary);
+}
+
+#[test]
+fn only_the_slis_of_this_stage_count_towards_the_limits_and_conditions_are_redacted() {
+    let w = staged();
+    // An SLI of some other run is in the graph as approved: it must not count for this stage.
+    let other = {
+        let mut s = get(&w, AVAIL).0;
+        s.id = id("sli:boundary.elsewhere.availability");
+        s
+    };
+    w.put(
+        NodeRecord::new(NodeKind::Sli, &other.id, &other).unwrap(),
+        Status::Approved,
+    );
+    drop_sli(&w.engine, "run1", &id(LAT), "A", &Redactor::standard(), NOW).unwrap();
+    let err = drop_sli(
+        &w.engine,
+        "run1",
+        &id(AVAIL),
+        "A",
+        &Redactor::standard(),
+        NOW,
+    )
+    .unwrap_err();
+    assert!(matches!(err, SliEditError::Invalid(_)), "{err}");
+    // Condition fields, text values and the unit are redacted like the descriptions.
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let mut e = empty_edit();
+    e.good = Some(sre_core::GoodEvents {
+        description: "g".into(),
+        conditions: vec![sre_core::Condition {
+            field: "http.status_code".into(),
+            op: sre_core::Comparison::Neq,
+            value: sre_core::ConditionValue::One(sre_core::Scalar::Text(format!("ERR {key}"))),
+        }],
+    });
+    let out = do_edit(&w, AVAIL, e, "A").unwrap();
+    assert!(!out.node.body.to_string().contains(key));
+}

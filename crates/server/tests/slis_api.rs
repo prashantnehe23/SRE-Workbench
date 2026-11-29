@@ -505,3 +505,28 @@ async fn the_stage_needs_the_fmea_approved_and_a_model_that_answers_well() {
         "{e}"
     );
 }
+
+#[tokio::test]
+async fn an_edit_cannot_move_the_last_boundary_sli_to_component_scope() {
+    let f = fx(good_answer()).await;
+    call(&f.app, "POST", &uri(&f, "stages/sli/start"), None).await;
+    let body = json!({"actor": "A", "scope": "component"});
+    // Two boundary SLIs and one component SLI: moving one leaves two component SLIs, and one boundary.
+    let (s, v) = call(
+        &f.app,
+        "PATCH",
+        &uri(&f, &format!("slis/{LAT}")),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, e) = call(
+        &f.app,
+        "PATCH",
+        &uri(&f, &format!("slis/{AVAIL}")),
+        Some(body),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e.to_string().contains("boundary"), "{e}");
+}

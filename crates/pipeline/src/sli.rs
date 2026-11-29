@@ -657,6 +657,15 @@ fn context(engine: &StageEngine, run_id: &str, id: &Id) -> Result<Context, SliEd
     let sli: Sli = serde_json::from_value(node.body.clone())
         .map_err(|e| SliEditError::Graph(format!("the SLI is unreadable: {e}")))?;
     let mut others = (0, 0);
+    // Only the SLIs this stage wrote count: an SLI of another run is not part of this journey's limits.
+    let mine: BTreeSet<String> = engine
+        .intent_keys(run_id, Stage::Sli)?
+        .into_iter()
+        .filter_map(|k| match k {
+            graph::FactKey::Node(n) => Some(n.as_str().to_owned()),
+            graph::FactKey::Edge(_) => None,
+        })
+        .collect();
     for st in [
         sre_core::Status::Proposed,
         sre_core::Status::Verified,
@@ -666,6 +675,7 @@ fn context(engine: &StageEngine, run_id: &str, id: &Id) -> Result<Context, SliEd
             if let StoredFact::Node(n) = f
                 && n.kind == NodeKind::Sli
                 && n.id != *id
+                && mine.contains(n.id.as_str())
                 && let Ok(o) = serde_json::from_value::<Sli>(n.body)
             {
                 match o.scope {
@@ -695,6 +705,20 @@ fn context(engine: &StageEngine, run_id: &str, id: &Id) -> Result<Context, SliEd
 
 fn clean(r: &Redactor, s: &str, max: usize) -> String {
     r.redact(s.trim()).trim().chars().take(max).collect()
+}
+
+/// A condition's field and text values are typed by a person, so they are redacted and bounded too.
+fn clean_condition(r: &Redactor, c: &mut sre_core::Condition) {
+    c.field = clean(r, &c.field, 200);
+    let scalar = |s: &mut sre_core::Scalar| {
+        if let sre_core::Scalar::Text(t) = s {
+            *t = clean(r, t, 200);
+        }
+    };
+    match &mut c.value {
+        sre_core::ConditionValue::One(s) => scalar(s),
+        sre_core::ConditionValue::Many(v) => v.iter_mut().for_each(scalar),
+    }
 }
 
 fn audit(
@@ -755,17 +779,26 @@ pub fn edit_sli(
         }
     }
     if let Some(mut v) = edit.valid.clone() {
+        for c in &mut v.filters {
+            clean_condition(redactor, c);
+        }
         v.description = clean(redactor, &v.description, MAX_TEXT);
         v.service = clean(redactor, &v.service, MAX_TEXT);
         v.name = clean(redactor, &v.name, MAX_TEXT);
         sli.valid = v;
     }
     if let Some(mut g) = edit.good.clone() {
+        for c in &mut g.conditions {
+            clean_condition(redactor, c);
+        }
         g.description = clean(redactor, &g.description, MAX_TEXT);
         sli.good = g;
     }
     if let Some(t) = &edit.threshold {
-        sli.threshold = t.clone();
+        sli.threshold = t.clone().map(|mut th| {
+            th.unit = clean(redactor, &th.unit, 32);
+            th
+        });
         if edit.good.is_none()
             && sli.tenet == Tenet::Latency
             && let Some(th) = &sli.threshold
@@ -782,6 +815,12 @@ pub fn edit_sli(
     }
     validate_proposal(ctx.kind, &sli).map_err(|e| SliEditError::Invalid(e.to_string()))?;
     validate_ratio(&sli).map_err(|e| SliEditError::Invalid(e.to_string()))?;
+    if ctx.sli.scope == SliScope::Boundary && sli.scope == SliScope::Component && ctx.others.0 == 0
+    {
+        return Err(SliEditError::Invalid(
+            "this is the last boundary SLI: a journey needs at least one before any component SLI (R9)".into(),
+        ));
+    }
     let (boundary, component) = match sli.scope {
         SliScope::Boundary => (ctx.others.0 + 1, ctx.others.1),
         SliScope::Component => (ctx.others.0, ctx.others.1 + 1),
