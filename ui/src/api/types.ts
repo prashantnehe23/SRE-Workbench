@@ -26,3 +26,5 @@ export type Fmea = Schemas["Fmea"];
 export type FmeaRow = Schemas["FmeaRow"];
 export type SliList = Schemas["SliList"];
 export type SliView = Schemas["SliView"];
+export type Simulation = Schemas["Simulation"];
+export type Baseline = Schemas["Baseline"];

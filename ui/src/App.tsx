@@ -4,6 +4,7 @@ import type { Project, StageState } from "./api/types";
 import { type Load, asApiError, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
+import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
 import { FmeaScreen } from "./fmea/FmeaScreen";
 import { ServiceViewScreen } from "./serviceview/ServiceViewScreen";
@@ -14,7 +15,12 @@ import { TopologyView } from "./topology/TopologyView";
 /** Always rendered (R8). `undefined` means the UI does not know, which it must not present as
  *  "no synthetic data". */
 function SyntheticIndicator({ active }: { active: boolean | undefined }) {
-  const text = active === undefined ? "Synthetic data: unknown" : active ? "Synthetic data" : "No synthetic data";
+  const text =
+    active === undefined
+      ? "Synthetic data: unknown"
+      : active
+        ? "Synthetic data"
+        : "No synthetic data";
   return (
     <div
       data-testid="synthetic-indicator"
@@ -29,7 +35,13 @@ function SyntheticIndicator({ active }: { active: boolean | undefined }) {
 }
 
 /** Start a project: the name is all it needs. */
-function NewProject({ api, onCreated }: { api: ReturnType<typeof createApiClient>; onCreated: (id: string) => void }) {
+function NewProject({
+  api,
+  onCreated,
+}: {
+  api: ReturnType<typeof createApiClient>;
+  onCreated: (id: string) => void;
+}) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const create = async () => {
@@ -51,7 +63,12 @@ function NewProject({ api, onCreated }: { api: ReturnType<typeof createApiClient
         void create();
       }}
     >
-      <input aria-label="New project name" placeholder="New project name" value={name} onChange={(e) => setName(e.target.value)} />
+      <input
+        aria-label="New project name"
+        placeholder="New project name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
       <button type="submit" disabled={!name.trim()}>
         Create project
       </button>
@@ -64,8 +81,18 @@ function NewProject({ api, onCreated }: { api: ReturnType<typeof createApiClient
   );
 }
 
-function StageNav({ route, stages, navigate }: { route: Route; stages: Load<StageState[]>; navigate: (r: Route) => void }) {
-  const byStage = new Map(stages.state === "ready" ? stages.value.map((s) => [s.stage, s]) : []);
+function StageNav({
+  route,
+  stages,
+  navigate,
+}: {
+  route: Route;
+  stages: Load<StageState[]>;
+  navigate: (r: Route) => void;
+}) {
+  const byStage = new Map(
+    stages.state === "ready" ? stages.value.map((s) => [s.stage, s]) : [],
+  );
   const projectId = route.projectId;
   return (
     <nav aria-label="Stages" className="stage-nav">
@@ -119,10 +146,21 @@ export default function App() {
   const api = useMemo(() => createApiClient(), []);
   const [route, navigate] = useRoute();
   const [projectsVersion, setProjectsVersion] = useState(0);
-  const projects = useLoad<Project[]>(`projects:${projectsVersion}`, async () => (await ok(api.GET("/api/projects"))).projects);
+  const projects = useLoad<Project[]>(
+    `projects:${projectsVersion}`,
+    async () => (await ok(api.GET("/api/projects"))).projects,
+  );
   const [stagesVersion, setStagesVersion] = useState(0);
-  const stages = useLoad<StageState[]>(`${route.projectId}:${stagesVersion}`, async () =>
-    (await ok(api.GET("/api/projects/{projectId}/stages", { params: { path: { projectId: route.projectId ?? "" } } }))).stages,
+  const stages = useLoad<StageState[]>(
+    `${route.projectId}:${stagesVersion}`,
+    async () =>
+      (
+        await ok(
+          api.GET("/api/projects/{projectId}/stages", {
+            params: { path: { projectId: route.projectId ?? "" } },
+          }),
+        )
+      ).stages,
   );
 
   const list = projects.state === "ready" ? projects.value : [];
@@ -139,7 +177,11 @@ export default function App() {
     projects.state === "error"
       ? projects.error
       : projects.state === "ready" && route.projectId && !selected
-        ? { code: "not_found", message: `Project ${route.projectId} does not exist.`, detail: null }
+        ? {
+            code: "not_found",
+            message: `Project ${route.projectId} does not exist.`,
+            detail: null,
+          }
         : stages.state === "error"
           ? stages.error
           : null;
@@ -153,7 +195,9 @@ export default function App() {
           <select
             aria-label="Project"
             value={selected ? selected.id : ""}
-            onChange={(event) => navigate({ projectId: event.target.value, stage: null })}
+            onChange={(event) =>
+              navigate({ projectId: event.target.value, stage: null })
+            }
           >
             {!selected && <option value="">Select a project</option>}
             {list.map((p) => (
@@ -184,28 +228,52 @@ export default function App() {
             <JourneyView
               api={api}
               projectId={route.projectId}
-              canEdit={stages.state === "ready" && stages.value.find((s) => s.stage === "journey")?.status === "awaiting_approval"}
+              canEdit={
+                stages.state === "ready" &&
+                stages.value.find((s) => s.stage === "journey")?.status ===
+                  "awaiting_approval"
+              }
               onChanged={() => setStagesVersion((v) => v + 1)}
             />
           ) : route.stage === "sli" && route.projectId ? (
             <SliScreen
               api={api}
               projectId={route.projectId}
-              stageStatus={stages.state === "ready" ? stages.value.find((s) => s.stage === "sli")?.status : undefined}
+              stageStatus={
+                stages.state === "ready"
+                  ? stages.value.find((s) => s.stage === "sli")?.status
+                  : undefined
+              }
               onChanged={() => setStagesVersion((v) => v + 1)}
+            />
+          ) : route.stage === "baseline" && route.projectId ? (
+            <BaselineScreen
+              api={api}
+              projectId={route.projectId}
+              simulationId={route.simulation ?? null}
+              onOpen={(simulation) => navigate({ ...route, simulation })}
+              onChanged={() => setProjectsVersion((v) => v + 1)}
             />
           ) : route.stage === "fmea" && route.projectId ? (
             <FmeaScreen
               api={api}
               projectId={route.projectId}
-              stageStatus={stages.state === "ready" ? stages.value.find((s) => s.stage === "fmea")?.status : undefined}
+              stageStatus={
+                stages.state === "ready"
+                  ? stages.value.find((s) => s.stage === "fmea")?.status
+                  : undefined
+              }
               onChanged={() => setStagesVersion((v) => v + 1)}
             />
           ) : route.stage === "service_view" && route.projectId ? (
             <ServiceViewScreen
               api={api}
               projectId={route.projectId}
-              stageStatus={stages.state === "ready" ? stages.value.find((s) => s.stage === "service_view")?.status : undefined}
+              stageStatus={
+                stages.state === "ready"
+                  ? stages.value.find((s) => s.stage === "service_view")?.status
+                  : undefined
+              }
               onChanged={() => setStagesVersion((v) => v + 1)}
             />
           ) : route.stage === "topology" && route.projectId ? (
@@ -216,7 +284,11 @@ export default function App() {
               projectId={route.projectId}
               selected={route.component ?? null}
               onSelect={(component) => navigate({ ...route, component })}
-              canEdit={stages.state === "ready" && stages.value.find((s) => s.stage === "code")?.status === "awaiting_approval"}
+              canEdit={
+                stages.state === "ready" &&
+                stages.value.find((s) => s.stage === "code")?.status ===
+                  "awaiting_approval"
+              }
             />
           ) : route.stage ? (
             <>

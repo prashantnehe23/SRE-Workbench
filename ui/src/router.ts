@@ -9,14 +9,24 @@ export interface Route {
   stage: Stage | null;
   /** The component open in the code stage's detail drawer. */
   component?: string | null;
+  /** The simulation open on the baseline screen. */
+  simulation?: string | null;
 }
 
 export function parseRoute(pathname: string): Route {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
-  if (parts[0] !== "projects" || !parts[1]) return { projectId: null, stage: null, component: null };
+  if (parts[0] !== "projects" || !parts[1])
+    return { projectId: null, stage: null, component: null };
   const stage = parts[2] === "stages" && isStage(parts[3]) ? parts[3] : null;
-  const component = stage === "code" && parts[4] === "components" && parts[5] ? parts[5] : null;
-  return { projectId: parts[1], stage, component };
+  const component =
+    stage === "code" && parts[4] === "components" && parts[5] ? parts[5] : null;
+  const simulation =
+    stage === "baseline" && parts[4] === "simulations" && parts[5]
+      ? parts[5]
+      : null;
+  return simulation
+    ? { projectId: parts[1], stage, component, simulation }
+    : { projectId: parts[1], stage, component };
 }
 
 export function routePath(route: Route): string {
@@ -24,9 +34,11 @@ export function routePath(route: Route): string {
   const base = `/projects/${encodeURIComponent(route.projectId)}`;
   if (!route.stage) return base;
   const stage = `${base}/stages/${route.stage}`;
-  return route.stage === "code" && route.component
-    ? `${stage}/components/${encodeURIComponent(route.component)}`
-    : stage;
+  if (route.stage === "code" && route.component)
+    return `${stage}/components/${encodeURIComponent(route.component)}`;
+  if (route.stage === "baseline" && route.simulation)
+    return `${stage}/simulations/${encodeURIComponent(route.simulation)}`;
+  return stage;
 }
 
 export function useRoute(): [Route, (route: Route, replace?: boolean) => void] {

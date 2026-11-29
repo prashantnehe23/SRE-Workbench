@@ -73,3 +73,6 @@ main { flex: 1; padding: 1.25rem 1.5rem; }
 .evidence-link { color: var(--accent); font-family: ui-monospace, monospace; }
 .tag[data-status="verified"], .tag[data-status="approved"] { border-color: var(--accent); }
 .tag[data-status="proposed"] { border-color: #d9822b; color: var(--warn-fg); background: var(--warn-bg); }
+
+.synthetic-tag { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-fg); }
+.observed-tag { border-style: dashed; }
