@@ -22,7 +22,7 @@ use pipeline::code_stage::run_code_stage;
 use pipeline::fmea::{FmeaConfig, FmeaRun, run_fmea_stage};
 use pipeline::reconcile::run_topology_stage;
 use pipeline::service_view::run_stage as run_service_view;
-use pipeline::stage::{StageEngine, StageStatus};
+use pipeline::stage::StageEngine;
 use pipeline::store::{MIGRATIONS, StoreFiles, open_with};
 use pipeline::validator::GitSource;
 use serde_json::{Value, json};
