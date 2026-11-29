@@ -29,6 +29,7 @@ use tower::ServiceExt;
 const NOW: i64 = 1_764_345_600_000;
 const CALL: &str = "component:web.call.api.Handle";
 const HANDLER: &str = "component:web.handler.Buy";
+const API_HANDLER: &str = "component:api.handler.Serve";
 const FM_TIMEOUT: &str = "failure_mode:web.call.api.Handle.sync_call.timeout";
 const FM_CRASH: &str = "failure_mode:web.handler.Buy.compute.crash";
 
@@ -225,11 +226,17 @@ async fn fx(answer: Value) -> Fx {
     for (cid, kind) in [
         (CALL, ComponentKind::SynchronousCall),
         (HANDLER, ComponentKind::Compute),
+        (API_HANDLER, ComponentKind::Compute),
     ] {
         let ev = evidence(cid);
         let c = Component {
             id: Id::new(cid).unwrap(),
-            service_id: Id::new("service:web").unwrap(),
+            service_id: Id::new(if cid == API_HANDLER {
+                "service:api"
+            } else {
+                "service:web"
+            })
+            .unwrap(),
             name: cid.rsplit('.').next().unwrap().into(),
             kind,
             envelope: env(Source::Code, ev.as_str(), Stage::Code),
@@ -345,7 +352,7 @@ async fn running_the_stage_then_listing_gives_cards_with_position_failure_modes_
     assert_eq!(comp["measured_at"], CALL);
     assert_eq!(
         comp["position"],
-        json!({"service": "web", "component": "Handle", "calls": ["api"]})
+        json!({"service": "web", "component": "Handle", "calls": ["api"], "called_by": []})
     );
     assert_eq!(comp["failure_modes"], json!([FM_TIMEOUT]));
     // The plan is worked out from the spans: `POST /buy` of web is in the store.
@@ -411,7 +418,7 @@ async fn a_dropped_sli_leaves_the_list_and_only_what_is_kept_is_approved() {
         &f.app,
         "PATCH",
         &uri(&f, &format!("slis/{COMP}")),
-        Some(json!({"actor": "Alex", "dropped": true})),
+        Some(json!({"actor": "Alex", "dropped": true, "reason": "The team will not use it"})),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{dropped}");
@@ -424,7 +431,7 @@ async fn a_dropped_sli_leaves_the_list_and_only_what_is_kept_is_approved() {
             &f.app,
             "PATCH",
             &uri(&f, &format!("slis/{LAT}")),
-            Some(json!({"actor": "A", "dropped": true, "name": "x"}))
+            Some(json!({"actor": "A", "dropped": true, "reason": "The team will not use it", "name": "x"}))
         )
         .await
         .0,
@@ -435,7 +442,7 @@ async fn a_dropped_sli_leaves_the_list_and_only_what_is_kept_is_approved() {
             &f.app,
             "PATCH",
             &uri(&f, &format!("slis/{LAT}")),
-            Some(json!({"actor": "A", "dropped": true}))
+            Some(json!({"actor": "A", "dropped": true, "reason": "The team will not use it"}))
         )
         .await
         .0,
@@ -445,10 +452,29 @@ async fn a_dropped_sli_leaves_the_list_and_only_what_is_kept_is_approved() {
         &f.app,
         "PATCH",
         &uri(&f, &format!("slis/{AVAIL}")),
-        Some(json!({"actor": "A", "dropped": true})),
+        Some(json!({"actor": "A", "dropped": true, "reason": "The team will not use it"})),
     )
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    // A drop needs a reason, and a reason only goes with a drop.
+    for bad in [
+        json!({"actor": "A", "dropped": true}),
+        json!({"actor": "A", "dropped": true, "reason": "short"}),
+        json!({"actor": "A", "name": "x", "reason": "This is not a drop at all"}),
+    ] {
+        assert_eq!(
+            call(
+                &f.app,
+                "PATCH",
+                &uri(&f, &format!("slis/{AVAIL}")),
+                Some(bad.clone())
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST,
+            "{bad}"
+        );
+    }
     // Approve: only the kept SLI becomes approved; the dropped ones stay rejected.
     let (s, _) = call(
         &f.app,
@@ -529,4 +555,33 @@ async fn an_edit_cannot_move_the_last_boundary_sli_to_component_scope() {
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
     assert!(e.to_string().contains("boundary"), "{e}");
+}
+
+#[tokio::test]
+async fn a_card_says_who_calls_the_service_it_sits_in_so_it_can_be_drawn_in_place() {
+    let f = fx(json!({"slis": [
+        sli("Buy availability", "availability", "boundary", HANDLER, &[FM_CRASH]),
+        sli("API availability", "availability", "component", API_HANDLER, &[FM_TIMEOUT]),
+    ]}))
+    .await;
+    let (st, started) = call(&f.app, "POST", &uri(&f, "stages/sli/start"), None).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{started}");
+    let (_, v) = call(&f.app, "GET", &uri(&f, "slis"), None).await;
+    let ids: Vec<&str> = v["slis"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["sli"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    let card = v["slis"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["measured_at"] == API_HANDLER)
+        .unwrap();
+    assert_eq!(
+        card["position"],
+        json!({"service": "api", "component": "Serve", "calls": [], "called_by": ["web"]})
+    );
 }

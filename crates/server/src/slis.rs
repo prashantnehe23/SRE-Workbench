@@ -105,7 +105,7 @@ fn view(
 ) -> Result<Value, Failure> {
     let internal = |_| Box::new(ApiError::internal());
     let mut measured_at = String::new();
-    let mut position = json!({"service": "", "component": "", "calls": []});
+    let mut position = json!({"service": "", "component": "", "calls": [], "called_by": []});
     let mut failure_modes: Vec<String> = Vec::new();
     for nb in graph
         .neighbours(&node.id, Direction::Outgoing, None)
@@ -123,10 +123,28 @@ fn view(
                     .into_iter()
                     .map(|c| c.node.id.as_str().trim_start_matches("service:").to_owned())
                     .collect();
+                // The services that call the service this component belongs to, so the card can show
+                // what is upstream as well as downstream.
+                let service_id = nb.node.body["service_id"].as_str().unwrap_or("");
+                let mut called_by: Vec<String> = match Id::new(service_id) {
+                    Ok(sid) => graph
+                        .neighbours(&sid, Direction::Incoming, Some(EdgeKind::Calls))
+                        .map_err(internal)?
+                        .into_iter()
+                        .filter(|c| {
+                            c.node.kind == NodeKind::Service && c.edge.status != Status::Rejected
+                        })
+                        .map(|c| c.node.id.as_str().trim_start_matches("service:").to_owned())
+                        .collect(),
+                    Err(_) => vec![],
+                };
+                called_by.sort();
+                called_by.dedup();
                 position = json!({
-                    "service": nb.node.body["service_id"].as_str().unwrap_or("").trim_start_matches("service:"),
+                    "service": service_id.trim_start_matches("service:"),
                     "component": nb.node.body["name"].as_str().unwrap_or(""),
                     "calls": calls,
+                    "called_by": called_by,
                 });
             }
             EdgeKind::Detects => failure_modes.push(nb.node.id.as_str().to_owned()),
@@ -216,7 +234,7 @@ pub async fn update(
         let obj = v
             .as_object()
             .ok_or_else(|| bad("the body must be an object"))?;
-        const KNOWN: [&str; 7] = [
+        const KNOWN: [&str; 8] = [
             "actor",
             "name",
             "scope",
@@ -224,6 +242,7 @@ pub async fn update(
             "good",
             "threshold",
             "dropped",
+            "reason",
         ];
         if let Some(k) = obj.keys().find(|k| !KNOWN.contains(&k.as_str())) {
             return Err(bad(format!("unknown field `{k}`")));
@@ -240,11 +259,19 @@ pub async fn update(
             .models()
             .map_or_else(Redactor::standard, |m| m.redactor());
         if obj.get("dropped").and_then(Value::as_bool) == Some(true) {
-            if obj.len() > 2 {
+            if obj
+                .keys()
+                .any(|k| !["actor", "dropped", "reason"].contains(&k.as_str()))
+            {
                 return Err(bad("a dropped SLI takes no other change"));
             }
-            drop_sli(engine, &run_id, &id, &actor, &redactor, now()).map_err(edit_failure)?;
+            let reason = obj.get("reason").and_then(Value::as_str).unwrap_or("");
+            drop_sli(engine, &run_id, &id, &actor, reason, &redactor, now())
+                .map_err(edit_failure)?;
         } else {
+            if obj.contains_key("reason") {
+                return Err(bad("`reason` is for dropping an SLI"));
+            }
             let field = |k: &str| obj.get(k).filter(|v| !v.is_null());
             let edit = SliEdit {
                 name: field("name").and_then(Value::as_str).map(str::to_owned),

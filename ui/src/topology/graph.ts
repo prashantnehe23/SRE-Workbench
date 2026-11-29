@@ -71,6 +71,8 @@ export function stylesheet(theme: Theme, large: boolean): cytoscape.StylesheetJs
     // must never take the dashes off an asynchronous edge, which is how async is told from sync.
     { selector: "edge.declared-only", style: { opacity: 0.6 } },
     { selector: "edge.sync.declared-only", style: { "line-style": "dotted" } },
+    // Where an SLI is measured: the one node a card is about.
+    { selector: "node.measured", style: { "background-color": "#d9822b", "border-color": "#8a4b0c", width: 30, height: 30, "font-weight": "bold" } },
     { selector: "edge.conflicted", style: { width: 5, "line-color": "#d9822b", "target-arrow-color": "#d9822b" } },
     { selector: ":selected", style: { "border-width": 4, "border-color": "#0b5cad", "overlay-opacity": 0.15, "overlay-color": "#0b5cad" } },
   ];

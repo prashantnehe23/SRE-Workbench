@@ -181,7 +181,7 @@ x-examples:
     sli: *sli-core
     measured_at: "component:checkout.charge"
     failure_modes: ["failure_mode:payment-timeout"]
-    position: {service: checkout, component: "checkout → payment: Charge", calls: [payment]}
+    position: {service: checkout, component: "checkout → payment: Charge", calls: [payment], called_by: [frontend]}
     instrumentation:
       existing: true
       existing_spans: [charge]
@@ -728,7 +728,7 @@ paths:
     patch:
       operationId: updateSli
       summary: Edit or drop an SLI (audited)
-      description: "Only while the SLI stage is awaiting approval (409 otherwise). An edit makes the SLI `human` and the validator checks it again; it must still be a ratio of good to valid events on the journey kind's menu, inside the limits of two boundary and three component SLIs. `dropped: true` withdraws it (and takes no other change); the last boundary SLI cannot be dropped. A latency SLI whose threshold changes has its duration condition moved to it."
+      description: "Only while the SLI stage is awaiting approval (409 otherwise). An edit makes the SLI `human` and the validator checks it again; it must still be a ratio of good to valid events on the journey kind's menu, inside the limits of two boundary and three component SLIs. `dropped: true` withdraws it and needs a `reason` (and takes no other change); the last boundary SLI cannot be dropped. A latency SLI whose threshold changes has its duration condition moved to it."
       tags: [slis]
       requestBody:
         required: true
@@ -1473,11 +1473,12 @@ components:
           type: object
           additionalProperties: false
           description: Where the SLI sits on the topology, in words a person can read.
-          required: [service, component, calls]
+          required: [service, component, calls, called_by]
           properties:
             service: {type: string, description: The service the component belongs to.}
             component: {type: string, description: The component's name.}
             calls: {type: array, items: {type: string}, description: The services the component calls.}
+            called_by: {type: array, items: {type: string}, description: The services that call the component's service.}
         measured_at: {type: string, description: Id of the component where it is measured (MEASURED_AT edge).}
         failure_modes: {type: array, items: {type: string}, description: Ids of the failure modes it detects (DETECTS edges).}
         instrumentation: {$ref: "#/components/schemas/Instrumentation"}
@@ -1500,6 +1501,7 @@ components:
         threshold:
           anyOf: [{$ref: "#/components/schemas/Threshold"}, {type: "null"}]
         dropped: {type: boolean}
+        reason: {type: string, description: "Required (at least 15 characters) with `dropped: true`: why the team will not commit to this SLI. Kept in the audit log."}
     EvidenceTrail:
       type: object
       additionalProperties: false

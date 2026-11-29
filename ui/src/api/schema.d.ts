@@ -462,7 +462,7 @@ export interface paths {
         head?: never;
         /**
          * Edit or drop an SLI (audited)
-         * @description Only while the SLI stage is awaiting approval (409 otherwise). An edit makes the SLI `human` and the validator checks it again; it must still be a ratio of good to valid events on the journey kind's menu, inside the limits of two boundary and three component SLIs. `dropped: true` withdraws it (and takes no other change); the last boundary SLI cannot be dropped. A latency SLI whose threshold changes has its duration condition moved to it.
+         * @description Only while the SLI stage is awaiting approval (409 otherwise). An edit makes the SLI `human` and the validator checks it again; it must still be a ratio of good to valid events on the journey kind's menu, inside the limits of two boundary and three component SLIs. `dropped: true` withdraws it and needs a `reason` (and takes no other change); the last boundary SLI cannot be dropped. A latency SLI whose threshold changes has its duration condition moved to it.
          */
         patch: operations["updateSli"];
         trace?: never;
@@ -1167,6 +1167,8 @@ export interface components {
                 component: string;
                 /** @description The services the component calls. */
                 calls: string[];
+                /** @description The services that call the component's service. */
+                called_by: string[];
             };
             /** @description Id of the component where it is measured (MEASURED_AT edge). */
             measured_at: string;
@@ -1185,6 +1187,8 @@ export interface components {
             good?: components["schemas"]["GoodEvents"];
             threshold?: components["schemas"]["Threshold"] | null;
             dropped?: boolean;
+            /** @description Required (at least 15 characters) with `dropped: true`: why the team will not commit to this SLI. Kept in the audit log. */
+            reason?: string;
         };
         EvidenceTrail: {
             sli: components["schemas"]["SliNode"];
@@ -3207,6 +3211,9 @@ export interface operations {
                      *             "component": "checkout → payment: Charge",
                      *             "calls": [
                      *               "payment"
+                     *             ],
+                     *             "called_by": [
+                     *               "frontend"
                      *             ]
                      *           },
                      *           "instrumentation": {
@@ -3301,6 +3308,9 @@ export interface operations {
                      *         "component": "checkout → payment: Charge",
                      *         "calls": [
                      *           "payment"
+                     *         ],
+                     *         "called_by": [
+                     *           "frontend"
                      *         ]
                      *       },
                      *       "instrumentation": {

@@ -887,12 +887,13 @@ pub fn edit_sli(
 
 /// Drop an SLI (S7.4): it, its MEASURED_AT edge and its DETECTS edges become `rejected` and leave the
 /// stage's output, so the stage can still be approved and only what is kept becomes `approved`.
-/// Audited before it is done. The last boundary SLI cannot be dropped (R9).
+/// Audited before it is done, with the person's reason. The last boundary SLI cannot be dropped (R9).
 pub fn drop_sli(
     engine: &StageEngine,
     run_id: &str,
     id: &Id,
     actor: &str,
+    reason: &str,
     redactor: &Redactor,
     now: i64,
 ) -> Result<(), SliEditError> {
@@ -901,6 +902,14 @@ pub fn drop_sli(
         return Err(SliEditError::Invalid(
             "the person dropping must be named, in at most 100 characters".into(),
         ));
+    }
+    // Why it is not being committed to: required, like a lowered catastrophic severity.
+    let reason = clean(redactor, reason, 500);
+    if reason.chars().count() < sre_core::priority::MIN_DOWNGRADE_JUSTIFICATION_CHARS {
+        return Err(SliEditError::Invalid(format!(
+            "dropping an SLI needs a written reason of at least {} characters",
+            sre_core::priority::MIN_DOWNGRADE_JUSTIFICATION_CHARS
+        )));
     }
     let _guard = engine.change_guard()?;
     let ctx = context(engine, run_id, id)?;
@@ -925,7 +934,7 @@ pub fn drop_sli(
         "drop_sli",
         id.as_str(),
         &ctx.node.body,
-        &serde_json::json!({"dropped": true}),
+        &serde_json::json!({"dropped": true, "reason": reason}),
         now,
     )?;
     engine.withdraw(run_id, Stage::Sli, &keys)?;

@@ -750,6 +750,7 @@ fn staged() -> World {
     w
 }
 
+const WHY: &str = "The team will not use it";
 const LAT: &str = "sli:boundary.web.handler.Buy.latency";
 const AVAIL: &str = "sli:boundary.web.handler.Buy.availability";
 const COMP: &str = "sli:component.web.call.api.Handle.availability";
@@ -913,6 +914,7 @@ fn only_while_the_stage_awaits_approval_and_the_actor_is_redacted() {
             "run1",
             &id(COMP),
             "A",
+            WHY,
             &Redactor::standard(),
             NOW
         )
@@ -929,6 +931,7 @@ fn dropping_an_sli_withdraws_it_and_its_links_so_only_what_is_kept_is_approved()
         "run1",
         &id(COMP),
         "Alex Rivera",
+        WHY,
         &Redactor::standard(),
         NOW + 9,
     )
@@ -972,6 +975,7 @@ fn dropping_an_sli_withdraws_it_and_its_links_so_only_what_is_kept_is_approved()
             "run1",
             &id("sli:nope"),
             "A",
+            WHY,
             &Redactor::standard(),
             NOW
         )
@@ -983,12 +987,22 @@ fn dropping_an_sli_withdraws_it_and_its_links_so_only_what_is_kept_is_approved()
 #[test]
 fn the_last_boundary_sli_cannot_be_dropped() {
     let w = staged();
-    drop_sli(&w.engine, "run1", &id(LAT), "A", &Redactor::standard(), NOW).unwrap();
+    drop_sli(
+        &w.engine,
+        "run1",
+        &id(LAT),
+        "A",
+        WHY,
+        &Redactor::standard(),
+        NOW,
+    )
+    .unwrap();
     let e = drop_sli(
         &w.engine,
         "run1",
         &id(AVAIL),
         "A",
+        WHY,
         &Redactor::standard(),
         NOW,
     )
@@ -1029,12 +1043,22 @@ fn only_the_slis_of_this_stage_count_towards_the_limits_and_conditions_are_redac
         NodeRecord::new(NodeKind::Sli, &other.id, &other).unwrap(),
         Status::Approved,
     );
-    drop_sli(&w.engine, "run1", &id(LAT), "A", &Redactor::standard(), NOW).unwrap();
+    drop_sli(
+        &w.engine,
+        "run1",
+        &id(LAT),
+        "A",
+        WHY,
+        &Redactor::standard(),
+        NOW,
+    )
+    .unwrap();
     let err = drop_sli(
         &w.engine,
         "run1",
         &id(AVAIL),
         "A",
+        WHY,
         &Redactor::standard(),
         NOW,
     )
@@ -1053,4 +1077,47 @@ fn only_the_slis_of_this_stage_count_towards_the_limits_and_conditions_are_redac
     });
     let out = do_edit(&w, AVAIL, e, "A").unwrap();
     assert!(!out.node.body.to_string().contains(key));
+}
+
+#[test]
+fn a_drop_needs_a_written_reason_which_is_kept_redacted_in_the_audit_log() {
+    let w = staged();
+    for why in ["", "  ", "too short"] {
+        let e = drop_sli(
+            &w.engine,
+            "run1",
+            &id(COMP),
+            "A",
+            why,
+            &Redactor::standard(),
+            NOW,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(e, SliEditError::Invalid(ref m) if m.contains("reason")),
+            "{e}"
+        );
+    }
+    assert_eq!(get(&w, COMP).1, Status::Verified, "nothing was dropped");
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    drop_sli(
+        &w.engine,
+        "run1",
+        &id(COMP),
+        "Alex Rivera",
+        &format!("We never use this one {key}"),
+        &Redactor::standard(),
+        NOW,
+    )
+    .unwrap();
+    let after: String = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT after_json FROM audit_log WHERE action = 'drop_sli' AND object = ?1",
+            [COMP],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(after.contains("We never use this one"), "{after}");
+    assert!(!after.contains(key), "{after}");
 }
