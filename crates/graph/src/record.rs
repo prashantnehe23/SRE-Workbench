@@ -15,13 +15,14 @@ pub enum NodeKind {
     ExternalDependency,
     FailureMode,
     Rule,
+    Override,
     Sli,
     Slo,
     Evidence,
 }
 
 impl NodeKind {
-    pub const ALL: [NodeKind; 10] = [
+    pub const ALL: [NodeKind; 11] = [
         Self::Journey,
         Self::Step,
         Self::Service,
@@ -29,6 +30,7 @@ impl NodeKind {
         Self::ExternalDependency,
         Self::FailureMode,
         Self::Rule,
+        Self::Override,
         Self::Sli,
         Self::Slo,
         Self::Evidence,
@@ -43,6 +45,7 @@ impl NodeKind {
             Self::ExternalDependency => "external_dependency",
             Self::FailureMode => "failure_mode",
             Self::Rule => "rule",
+            Self::Override => "override",
             Self::Sli => "sli",
             Self::Slo => "slo",
             Self::Evidence => "evidence",

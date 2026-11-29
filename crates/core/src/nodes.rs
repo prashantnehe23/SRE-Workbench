@@ -135,6 +135,30 @@ pub struct Rule {
     pub envelope: FactEnvelope,
 }
 
+/// The label of a service on a journey: whether its failure hurts the journey enough to analyse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CriticalityLabel {
+    Critical,
+    NotCritical,
+}
+
+/// A person's decision that a service is, or is not, critical, whatever its criticality score says
+/// (S5.3). One per service: its id is built from the service's id, so deciding again replaces it.
+/// Always `source = human`; the score it overrides is never changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Override {
+    pub id: Id,
+    pub service_id: Id,
+    pub label: CriticalityLabel,
+    /// Why, in the person's words. Required: an override with no reason is not accepted.
+    pub reason: String,
+    /// Who decided, as the person typed it (there is no authentication in the demo build).
+    pub actor: String,
+    pub envelope: FactEnvelope,
+}
+
 /// A numeric threshold with its unit, for example 300 ms.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -347,6 +371,7 @@ impl_fact!(
     ExternalDependency,
     FailureMode,
     Rule,
+    Override,
     Sli,
     Slo,
     Evidence

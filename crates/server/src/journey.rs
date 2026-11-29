@@ -75,7 +75,7 @@ fn journey_error(e: JourneyError) -> Failure {
 }
 
 /// The project's journey and its live steps in order, from the graph.
-fn view(graph: &dyn GraphStore) -> Result<Option<Value>, Failure> {
+pub(crate) fn view(graph: &dyn GraphStore) -> Result<Option<Value>, Failure> {
     let internal = |_| Box::new(ApiError::internal());
     let mut journey: Option<graph::NodeRecord> = None;
     let mut steps: Vec<(u64, Value)> = Vec::new();

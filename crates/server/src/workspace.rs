@@ -87,6 +87,12 @@ pub trait Workspace: Send + Sync {
         Ok(None)
     }
 
+    /// A connection to the project's operational database, where its spans are (read by the
+    /// service view). `None` for a workspace that keeps none.
+    fn project_spans(&self, _project_id: &str) -> Result<Option<Connection>, WorkspaceError> {
+        Ok(None)
+    }
+
     /// The model the server can ask, or `None` when no provider is configured.
     fn models(&self) -> Option<Arc<dyn Models>> {
         None
@@ -284,6 +290,15 @@ impl FsWorkspace {
 }
 
 impl Workspace for FsWorkspace {
+    fn project_spans(&self, project_id: &str) -> Result<Option<Connection>, WorkspaceError> {
+        if !is_safe_id(project_id) || !self.project_exists(project_id)? {
+            return Err(WorkspaceError::NoSuchProject(project_id.to_owned()));
+        }
+        Connection::open(&self.db_path)
+            .map(Some)
+            .map_err(|e| failed("open the span store", e))
+    }
+
     fn models(&self) -> Option<Arc<dyn Models>> {
         self.models.lock().ok().and_then(|m| m.clone())
     }

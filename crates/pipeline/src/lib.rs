@@ -9,6 +9,7 @@ pub mod metering;
 pub mod projection;
 pub mod reconcile;
 pub mod rules;
+pub mod service_view;
 pub mod skills;
 pub mod stage;
 pub mod store;

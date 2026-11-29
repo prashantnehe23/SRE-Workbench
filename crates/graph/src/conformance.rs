@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 
 use sre_core::{
     Affects, CallMode, Calls, Comparison, Component, ComponentKind, Condition, ConditionValue,
-    Confidence, Detects, EventSource, Evidence, EvidenceLocator, EvidenceRef, FactEnvelope,
-    FailureMode, GoodEvents, Has, Id, Journey, JourneyKind, MeasuredAt, Rule, RuleKind, Scalar,
-    Service, Sli, SliScope, Slo, Source, Stage, Status, Step, SupportedBy, Target, Targets, Tenet,
-    Timestamp, Traverses, ValidEvents,
+    Confidence, CriticalityLabel, Detects, EventSource, Evidence, EvidenceLocator, EvidenceRef,
+    FactEnvelope, FailureMode, GoodEvents, Has, Id, Journey, JourneyKind, MeasuredAt, Override,
+    Rule, RuleKind, Scalar, Service, Sli, SliScope, Slo, Source, Stage, Status, Step, SupportedBy,
+    Target, Targets, Tenet, Timestamp, Traverses, ValidEvents,
 };
 
 use crate::{
@@ -143,6 +143,17 @@ fn node_of(kind: NodeKind, name: &str) -> NodeRecord {
             NodeRecord::new(kind, &key, &e).unwrap()
         }
         NodeKind::ExternalDependency => unreachable!("not used by the suite"),
+        NodeKind::Override => {
+            let o = Override {
+                id: key.clone(),
+                service_id: id("service:payment"),
+                label: CriticalityLabel::Critical,
+                reason: name.into(),
+                actor: "Alex".into(),
+                envelope: env(),
+            };
+            NodeRecord::new(kind, &key, &o).unwrap()
+        }
         NodeKind::Rule => {
             let r = Rule {
                 id: key.clone(),
@@ -502,6 +513,36 @@ pub fn rule_nodes_round_trip_and_are_listed<S: GraphStore>(path: &Path, open: Op
     assert_eq!(count, 1);
 }
 
+/// An `Override` node (S5.3) is stored, read back unchanged, found by status and reached from its
+/// service through `HAS`; deciding again for the same service is one node (R18).
+pub fn override_nodes_round_trip_and_are_listed<S: GraphStore>(path: &Path, open: Open<S>) {
+    let store = open(path).unwrap();
+    let service = n(NodeKind::Service, "payment");
+    let over = n(NodeKind::Override, "Handles refunds too");
+    store
+        .upsert_batch(&Batch {
+            nodes: vec![service.clone(), over.clone()],
+            edges: vec![edge(EdgeKind::Has, &service, &over)],
+        })
+        .unwrap();
+    assert_eq!(store.get_node(&over.id).unwrap().unwrap(), over);
+    let reached = store
+        .neighbours(&service.id, Direction::Outgoing, Some(EdgeKind::Has))
+        .unwrap();
+    assert_eq!(
+        (reached.len(), reached[0].node.kind),
+        (1, NodeKind::Override)
+    );
+    store.upsert_node(&over).unwrap();
+    let count = store
+        .list_by_status(Status::Proposed)
+        .unwrap()
+        .iter()
+        .filter(|f| matches!(f, StoredFact::Node(x) if x.kind == NodeKind::Override))
+        .count();
+    assert_eq!(count, 1);
+}
+
 pub fn failed_batch_writes_nothing<S: GraphStore>(path: &Path, open: Open<S>) {
     let g = open(path).unwrap();
     let (a, b, ghost) = (svc("a"), svc("b"), svc("ghost"));
@@ -634,6 +675,7 @@ macro_rules! conformance_suite {
             persists_to_a_single_file_and_reopens,
             loads_5000_nodes_and_20000_edges_under_5s,
             rule_nodes_round_trip_and_are_listed,
+            override_nodes_round_trip_and_are_listed,
         );
     };
     (@cases $ext:literal, $open:path; $($case:ident),* $(,)?) => {

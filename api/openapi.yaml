@@ -121,18 +121,39 @@ x-examples:
     status: awaiting_approval
     failure_reason: null
     updated_at: 1764345600000
+  criticality-input: &criticality-input
+    value: 1.0
+    basis: 433 of 433 journey traces pass through it
+    evidence: ["evidence:trace:service:payment:abc:def"]
   service-criticality: &service-criticality
     service: *service-node
-    score: 0.9
+    score: 1.0
     label: critical
+    computed_label: critical
     overridden: false
-    inputs: {trace_share: 1.0, synchronous: true, failure_propagates: 1.0, no_alternative_path: true}
-    evidence: ["trace:abc/span:def"]
+    label_override: null
+    traces: 433
+    inputs:
+      share: *criticality-input
+      synchronous: *criticality-input
+      failure_propagates: *criticality-input
+      no_alternative_path: *criticality-input
+    evidence: ["evidence:trace:service:payment:abc:def"]
+  calls-edge: &calls-edge
+    kind: CALLS
+    id: "CALLS|service:checkout|service:payment"
+    from: "service:checkout"
+    to: "service:payment"
+    body: {from: "service:checkout", to: "service:payment", protocol: grpc, mode: sync, call_count: 433, timeout_ms: null, retries: null, envelope: *envelope}
   service-view: &service-view
     journey_id: "journey:checkout"
+    entry_point: frontend POST /api/checkout
+    traces: 433
     steps: [*step]
     services: [*service-criticality]
-    edges: [*traverses-edge]
+    edges: [*calls-edge]
+    excluded: [flagd]
+    unreadable_services: []
   sli-core: &sli-core
     id: "sli:payment-availability"
     name: Payment availability
@@ -379,7 +400,7 @@ paths:
       operationId: startStage
       summary: Start (or resume) a stage
       description: |
-        Returns 409 `stage_blocked` if the previous stage is not approved (R4). Running a stage over HTTP is not built yet: a stage that is allowed to start still answers 501 `not_implemented`. 409
+        Returns 409 `stage_blocked` if the previous stage is not approved (R4). Only the service view stage runs over HTTP so far (202, then it awaits approval); another stage that is allowed to start answers 501 `not_implemented`. 409
         `illegal_transition` if the stage cannot start from its current state. A stage that stopped
         at its cost cap resumes after the cap is raised (see `updateRun`). The optional body carries
         the inputs a stage needs, such as the repository path for the code stage. Calling start
@@ -609,7 +630,6 @@ paths:
       operationId: getServiceView
       summary: The journey's part of the graph with a criticality score per service
       tags: [graph]
-      x-status: contract-only
       responses:
         "200":
           description: The service view.
@@ -624,8 +644,8 @@ paths:
     put:
       operationId: overrideServiceLabel
       summary: Override a service's critical or not-critical label, with a reason
+      description: Only while the service view stage is awaiting approval (run it with `startStage`); otherwise 409. The override is a `human` fact, audited; the score does not change. `serviceId` is the service name (`payment`) or its id (`service:payment`).
       tags: [graph]
-      x-status: contract-only
       requestBody:
         required: true
         content:
@@ -1323,41 +1343,57 @@ components:
         nodes: {type: array, items: {$ref: "#/components/schemas/FactNode"}}
         edges: {type: array, items: {$ref: "#/components/schemas/FactEdge"}}
         conflicts: {type: array, items: {$ref: "#/components/schemas/Conflict"}}
+    CriticalityInput:
+      type: object
+      additionalProperties: false
+      required: [value, basis, evidence]
+      properties:
+        value: {type: number, minimum: 0, maximum: 1}
+        basis: {type: string, description: What the value rests on, in words.}
+        evidence: {type: array, items: {type: string}, description: Ids of the evidence nodes behind it.}
     CriticalityInputs:
       type: object
       additionalProperties: false
-      required: [trace_share, synchronous, failure_propagates, no_alternative_path]
+      description: The four inputs of the criticality score (weights are configuration, `config/criticality.json`).
+      required: [share, synchronous, failure_propagates, no_alternative_path]
       properties:
-        trace_share: {type: number, minimum: 0, maximum: 1}
-        synchronous: {type: boolean}
-        failure_propagates: {type: number, minimum: 0, maximum: 1, description: "1 no fallback, 0.5 unknown, 0 fallback present."}
-        no_alternative_path: {type: boolean}
+        share: {$ref: "#/components/schemas/CriticalityInput"}
+        synchronous: {$ref: "#/components/schemas/CriticalityInput"}
+        failure_propagates: {$ref: "#/components/schemas/CriticalityInput", description: "1 an error from it reaches the caller's caller, 0.5 unknown, 0 absorbed."}
+        no_alternative_path: {$ref: "#/components/schemas/CriticalityInput"}
     ServiceCriticality:
       type: object
       additionalProperties: false
-      required: [service, score, label, overridden, inputs, evidence]
+      required: [service, score, label, computed_label, overridden, label_override, traces, inputs, evidence]
       properties:
         service: {$ref: "#/components/schemas/ServiceNode"}
-        score: {type: number, minimum: 0, maximum: 1, description: The criticality score (not a machine-learning output; R20).}
-        label: {type: string, enum: [critical, not_critical]}
+        score: {type: number, minimum: 0, maximum: 1, description: The criticality score, computed from the four inputs. It is arithmetic, not a machine-learning output (R20), and an override never changes it.}
+        label: {$ref: "#/components/schemas/CriticalityLabel", description: The label that applies: the person's if they overrode it, else `computed_label`.}
+        computed_label: {$ref: "#/components/schemas/CriticalityLabel", description: What the score says (critical at 0.7 or above).}
         overridden: {type: boolean}
+        label_override: {anyOf: [{$ref: "#/components/schemas/Override"}, {type: "null"}], description: "The person's decision with its reason, source `human`; `proposed` until the stage is approved."}
+        traces: {type: integer, minimum: 0, description: Journey traces that pass through the service.}
         inputs: {$ref: "#/components/schemas/CriticalityInputs"}
-        evidence: {type: array, items: {type: string}}
+        evidence: {type: array, items: {type: string}, description: Every evidence id behind the four inputs.}
     ServiceView:
       type: object
       additionalProperties: false
-      required: [journey_id, steps, services, edges]
+      required: [journey_id, entry_point, traces, steps, services, edges, excluded, unreadable_services]
       properties:
         journey_id: {type: string}
+        entry_point: {type: string}
+        traces: {type: integer, minimum: 0, description: Journey traces (those that pass the entry point).}
         steps: {type: array, items: {$ref: "#/components/schemas/Step"}}
-        services: {type: array, items: {$ref: "#/components/schemas/ServiceCriticality"}}
-        edges: {type: array, items: {$ref: "#/components/schemas/FactEdge"}}
+        services: {type: array, items: {$ref: "#/components/schemas/ServiceCriticality"}, description: Highest score first.}
+        edges: {type: array, items: {$ref: "#/components/schemas/FactEdge"}, description: The graph's own CALLS edges between those services.}
+        excluded: {type: array, items: {type: string}, description: Services the journey reaches that configuration leaves out (`config/journey-scope.json`).}
+        unreadable_services: {type: array, items: {type: string}, description: Services the traces reach with no verified or approved service fact; shown here so they are not silently missing (R4).}
     ServiceOverride:
       type: object
       additionalProperties: false
       required: [label, reason, actor]
       properties:
-        label: {type: string, enum: [critical, not_critical]}
+        label: {$ref: "#/components/schemas/CriticalityLabel"}
         reason: {type: string, minLength: 1}
         actor: {type: string, minLength: 1}
 
@@ -1815,6 +1851,12 @@ components:
       maximum: 1.0
       minimum: 0.0
       type: number
+    CriticalityLabel:
+      description: 'The label of a service on a journey: whether its failure hurts the journey enough to analyse.'
+      enum:
+      - critical
+      - not_critical
+      type: string
     Detects:
       additionalProperties: false
       description: SLI DETECTS FailureMode.
@@ -2078,6 +2120,35 @@ components:
       required:
       - from
       - to
+      - envelope
+      type: object
+    Override:
+      additionalProperties: false
+      description: |-
+        A person's decision that a service is, or is not, critical, whatever its criticality score says
+        (S5.3). One per service: its id is built from the service's id, so deciding again replaces it.
+        Always `source = human`; the score it overrides is never changed.
+      properties:
+        actor:
+          description: Who decided, as the person typed it (there is no authentication in the demo build).
+          type: string
+        envelope:
+          $ref: '#/components/schemas/FactEnvelope'
+        id:
+          $ref: '#/components/schemas/Id'
+        label:
+          $ref: '#/components/schemas/CriticalityLabel'
+        reason:
+          description: 'Why, in the person''s words. Required: an override with no reason is not accepted.'
+          type: string
+        service_id:
+          $ref: '#/components/schemas/Id'
+      required:
+      - id
+      - service_id
+      - label
+      - reason
+      - actor
       - envelope
       type: object
     Rule:

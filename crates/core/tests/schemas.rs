@@ -48,6 +48,7 @@ fn schema_registry_covers_every_type() {
         "ExternalDependency",
         "FailureMode",
         "Rule",
+        "Override",
         "Sli",
         "Slo",
         "Evidence",

@@ -112,6 +112,25 @@ pub async fn start(
                 StageError::NotFound { .. } => Box::new(ApiError::not_found(e.to_string())),
                 _ => Box::new(ApiError::internal()),
             })?;
+        // The service view is arithmetic over stored facts, so it is the one stage that runs here.
+        if stage == sre_core::Stage::ServiceView {
+            pipeline::service_view::run_stage(gate.engine(), &run_id, now).map_err(
+                |e| match e {
+                    pipeline::service_view::ServiceViewError::Stage(StageError::Blocked {
+                        ..
+                    }) => Box::new(ApiError::conflict("stage_blocked", e.to_string())),
+                    pipeline::service_view::ServiceViewError::Stage(
+                        StageError::IllegalTransition { .. },
+                    ) => Box::new(ApiError::conflict("illegal_transition", e.to_string())),
+                    _ => Box::new(ApiError::internal()),
+                },
+            )?;
+            let state = gate
+                .engine()
+                .status(&run_id, stage)
+                .map_err(|_| Box::new(ApiError::internal()))?;
+            return Ok(state_json(&run_id, &state));
+        }
         Err(Box::new(ApiError::not_implemented("startStage")))
     };
     match tokio::task::spawn_blocking(work).await {

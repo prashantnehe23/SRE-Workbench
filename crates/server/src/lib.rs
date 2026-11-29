@@ -12,6 +12,7 @@ pub mod otlp;
 mod projects;
 mod protect;
 mod routes;
+mod service_view;
 mod stages;
 mod topology;
 pub mod ui;
@@ -144,6 +145,8 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
         let router = by_path.remove(route.path).unwrap_or_default();
         let method = filter(route.method);
         let router = match operation_id {
+            "getServiceView" => router.on(method, service_view::get),
+            "overrideServiceLabel" => router.on(method, service_view::override_label),
             "startStage" => router.on(method, stages::start),
             "approveStage" => router.on(method, stages::approve),
             "rejectStage" => router.on(method, stages::reject),
