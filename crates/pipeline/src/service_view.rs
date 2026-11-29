@@ -10,8 +10,9 @@
 //! * **R4.** [`run_stage`] opens the stage once the code stage is approved; it then awaits approval.
 //!   Overrides are written `proposed` and become `approved` with the stage. A later stage reads only
 //!   `verified` or `approved` facts, so an override takes effect downstream only once approved.
-//! * **Deciding again** while the stage awaits approval rewrites the stage's output (the previous
-//!   decisions are kept, the new one replaces its service's); once approved, nothing can change.
+//! * **Deciding again** while the stage awaits approval adds the decision to the stage's output
+//!   (`StageEngine::extend_output`: listed first, written second, so a crash never loses an earlier
+//!   decision) and replaces that service's previous one; once approved, nothing can change.
 
 use std::fmt;
 
@@ -216,7 +217,7 @@ fn facts_for(o: &Override, now: i64) -> Result<(Vec<NodeRecord>, EdgeRecord), Se
 }
 
 /// Record a person's label for a service. Only while the stage awaits approval; audited before the
-/// change; the stage's output is rewritten with this decision and every earlier one.
+/// change; the decision is added to the stage's output and every earlier one is left as it is.
 pub fn set_override(
     engine: &StageEngine,
     run_id: &str,
@@ -242,23 +243,21 @@ pub fn set_override(
     if status != StageStatus::AwaitingApproval {
         return Err(ServiceViewError::NotEditable(status));
     }
-    // The service must be one the journey uses.
-    let on_journey = {
+    // The service must be one the journey uses; what its score says now is kept with the decision.
+    let seen = {
         let conn = engine.conn()?;
-        project(
+        rank(
             engine.graph().as_ref(),
             &conn,
             entry_point,
             &ProjectionConfig::default(),
-        )
-        .map_err(|e| ServiceViewError::Query(e.to_string()))?
+            &CriticalityConfig::default(),
+        )?
         .services
-        .iter()
-        .any(|s| s.node.id == req.service)
-    };
-    if !on_journey {
-        return Err(ServiceViewError::NotFound(req.service.as_str().to_owned()));
+        .into_iter()
+        .find(|s| s.node.id == req.service)
     }
+    .ok_or_else(|| ServiceViewError::NotFound(req.service.as_str().to_owned()))?;
 
     let oid = Id::new(format!("override:{}", req.service.as_str())).map_err(graph_err)?;
     let envelope_id = Id::new(format!("evidence:{}", oid.as_str())).map_err(graph_err)?;
@@ -267,20 +266,18 @@ pub fn set_override(
         service_id: req.service.clone(),
         label: req.label,
         reason,
+        computed_label: seen.computed_label,
+        score_at_decision: seen.scored.score,
         actor: actor.clone(),
         envelope: envelope(&envelope_id, now)?,
     };
     // What stands now (kept), and what this replaces (audited).
-    let mut keep: Vec<Override> = Vec::new();
     let mut before = Value::Null;
     for (node, o) in live_overrides(engine.graph().as_ref())? {
         if o.id == oid {
             before = node.body;
-        } else {
-            keep.push(o);
         }
     }
-    keep.push(new.clone());
     {
         let conn = engine.conn()?;
         conn.execute(
@@ -296,15 +293,17 @@ pub fn set_override(
         .map_err(db("audit override"))
         .map_err(ServiceViewError::Stage)?;
     }
-    let mut batch = Batch::default();
-    for o in &keep {
-        let (nodes, edge) = facts_for(o, now)?;
-        batch.nodes.extend(nodes);
-        batch.edges.push(edge);
-    }
-    engine.reject(run_id, Stage::ServiceView, now)?;
-    engine.start(run_id, Stage::ServiceView, now)?;
-    engine.complete(run_id, Stage::ServiceView, &batch, now)?;
+    // Only this service's facts are written; the stage's other output is not touched, so a failure
+    // here never loses an earlier decision.
+    let (nodes, edge) = facts_for(&new, now)?;
+    engine.extend_output(
+        run_id,
+        Stage::ServiceView,
+        &Batch {
+            nodes,
+            edges: vec![edge],
+        },
+    )?;
     engine
         .graph()
         .get_node(&oid)

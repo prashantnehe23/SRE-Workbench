@@ -2132,6 +2132,11 @@ components:
         actor:
           description: Who decided, as the person typed it (there is no authentication in the demo build).
           type: string
+        computed_label:
+          $ref: '#/components/schemas/CriticalityLabel'
+          description: |-
+            What the criticality score said when the person decided, so an approved override can be read
+            against what the approver saw even if later traces move the score.
         envelope:
           $ref: '#/components/schemas/FactEnvelope'
         id:
@@ -2141,6 +2146,9 @@ components:
         reason:
           description: 'Why, in the person''s words. Required: an override with no reason is not accepted.'
           type: string
+        score_at_decision:
+          format: double
+          type: number
         service_id:
           $ref: '#/components/schemas/Id'
       required:
@@ -2148,6 +2156,8 @@ components:
       - service_id
       - label
       - reason
+      - computed_label
+      - score_at_decision
       - actor
       - envelope
       type: object

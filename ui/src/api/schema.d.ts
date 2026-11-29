@@ -1519,11 +1519,18 @@ export interface components {
         Override: {
             /** @description Who decided, as the person typed it (there is no authentication in the demo build). */
             actor: string;
+            /**
+             * @description What the criticality score said when the person decided, so an approved override can be read
+             *     against what the approver saw even if later traces move the score.
+             */
+            computed_label: components["schemas"]["CriticalityLabel"];
             envelope: components["schemas"]["FactEnvelope"];
             id: components["schemas"]["Id"];
             label: components["schemas"]["CriticalityLabel"];
             /** @description Why, in the person's words. Required: an override with no reason is not accepted. */
             reason: string;
+            /** Format: double */
+            score_at_decision: number;
             service_id: components["schemas"]["Id"];
         };
         /**

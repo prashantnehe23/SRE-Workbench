@@ -99,6 +99,8 @@ pub enum CrashPoint {
     AfterGraphWrite,
     /// After a stage is marked `approved`, before its facts are (see the gate).
     AfterApprovalFlip,
+    /// After more output is recorded on an awaiting stage, before its facts are written.
+    BeforeExtendWrite,
 }
 
 #[derive(Debug)]
@@ -753,6 +755,57 @@ impl StageEngine {
             message: e.to_string(),
         })?;
         intent.keys()
+    }
+
+    /// Add facts to a stage that is awaiting approval, or replace ones it already lists (a person's
+    /// decision, S5.3), without touching the rest of its output.
+    ///
+    /// The facts are listed in the stage's recorded output first and written second, so a crash in
+    /// between leaves a listed fact that does not exist (approval refuses it, visibly) and every
+    /// fact the stage already had is untouched, never lost. Facts must be `proposed` and stamped
+    /// with this stage, as for any stage output (R2).
+    pub fn extend_output(
+        &self,
+        run_id: &str,
+        stage: Stage,
+        output: &Batch,
+    ) -> Result<(), StageError> {
+        let row = self.row(run_id, stage)?;
+        if row.status != StageStatus::AwaitingApproval {
+            return Err(StageError::NotRunning {
+                stage,
+                status: row.status,
+            });
+        }
+        check_output(stage, output).map_err(|reason| StageError::BadOutput { reason })?;
+        let merged = serde_json::to_string(&Intent::merged(
+            row.output_json.as_deref(),
+            Intent::of(output),
+        )?)
+        .map_err(|e| StageError::Db {
+            context: "write intent".into(),
+            message: e.to_string(),
+        })?;
+        {
+            let conn = self.conn()?;
+            let changed = conn
+                .execute(
+                    "UPDATE stage_runs SET output_json = ?3 WHERE run_id = ?1 AND stage = ?2 AND status = 'awaiting_approval'",
+                    params![run_id, stage_str(stage), merged],
+                )
+                .map_err(db("record extended output"))?;
+            if changed != 1 {
+                return Err(StageError::Db {
+                    context: "record extended output".into(),
+                    message: "the stage is no longer awaiting approval".into(),
+                });
+            }
+        }
+        if self.crashes_at(CrashPoint::BeforeExtendWrite) {
+            return Err(StageError::Crashed(CrashPoint::BeforeExtendWrite));
+        }
+        self.graph.upsert_batch(output)?;
+        Ok(())
     }
 
     /// Take facts out of a stage that is awaiting approval: they become `rejected` and the stage's

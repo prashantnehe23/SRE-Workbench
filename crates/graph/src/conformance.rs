@@ -149,6 +149,8 @@ fn node_of(kind: NodeKind, name: &str) -> NodeRecord {
                 service_id: id("service:payment"),
                 label: CriticalityLabel::Critical,
                 reason: name.into(),
+                computed_label: CriticalityLabel::NotCritical,
+                score_at_decision: 0.35,
                 actor: "Alex".into(),
                 envelope: env(),
             };

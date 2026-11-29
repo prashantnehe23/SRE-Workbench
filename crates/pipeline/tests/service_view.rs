@@ -366,3 +366,83 @@ fn rejecting_the_stage_withdraws_the_overrides() {
         .unwrap();
     assert!(w.ranked().iter().all(|s| s.override_fact.is_none()));
 }
+
+#[test]
+fn an_override_keeps_what_the_score_said_when_it_was_decided() {
+    let w = world();
+    w.approve_earlier_stages();
+    run_stage(&w.engine, "run1", NOW).unwrap();
+    let ads = by(&w.ranked(), "ads").scored.score;
+    let node = w.over("ads", CriticalityLabel::Critical, "r", "A").unwrap();
+    let o: sre_core::Override = serde_json::from_value(node.body).unwrap();
+    assert_eq!(o.computed_label, CriticalityLabel::NotCritical);
+    assert_eq!(o.score_at_decision, ads);
+}
+
+#[test]
+fn a_crash_while_adding_a_decision_loses_no_earlier_decision_and_blocks_approval_visibly() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let w = world();
+    w.approve_earlier_stages();
+    // A second engine on the same files that crashes when asked to.
+    let armed = Arc::new(AtomicBool::new(false));
+    let flag = armed.clone();
+    let crashing = Arc::new(
+        StageEngine::new(
+            Connection::open(w.dir.path().join("w.db")).unwrap(),
+            w.engine.graph().clone(),
+        )
+        .with_crash_hook(Arc::new(move |p| {
+            p == pipeline::stage::CrashPoint::BeforeExtendWrite && flag.load(Ordering::SeqCst)
+        })),
+    );
+    run_stage(&crashing, "run1", NOW).unwrap();
+    let ask = |service: &str, label| {
+        set_override(
+            &crashing,
+            "run1",
+            &OverrideRequest {
+                service: Id::new(format!("service:{service}")).unwrap(),
+                label,
+                reason: "r".into(),
+                actor: "A".into(),
+            },
+            &Redactor::standard(),
+            ENTRY,
+            NOW + 1,
+        )
+    };
+    ask("ads", CriticalityLabel::Critical).unwrap();
+    armed.store(true, Ordering::SeqCst);
+    assert!(ask("api", CriticalityLabel::NotCritical).is_err());
+    // The first decision is intact and still live.
+    let r = w.ranked();
+    assert_eq!(by(&r, "ads").label, CriticalityLabel::Critical);
+    assert!(by(&r, "ads").override_fact.is_some());
+    assert!(
+        by(&r, "api").override_fact.is_none(),
+        "the second never got written"
+    );
+    // Approval refuses, visibly, rather than approving a stage that lists a fact that is not there.
+    let gate = Gate::new(w.engine.clone());
+    assert!(
+        gate.decide(
+            "run1",
+            Stage::ServiceView,
+            &Decision::approve("Sam", Role::Sre, None),
+            NOW + 2
+        )
+        .is_err()
+    );
+    // Deciding again (no crash) repairs it, and the earlier decision is still there.
+    armed.store(false, Ordering::SeqCst);
+    ask("api", CriticalityLabel::NotCritical).unwrap();
+    gate.decide(
+        "run1",
+        Stage::ServiceView,
+        &Decision::approve("Sam", Role::Sre, None),
+        NOW + 3,
+    )
+    .unwrap();
+    assert_eq!(by(&w.ranked(), "ads").label, CriticalityLabel::Critical);
+}

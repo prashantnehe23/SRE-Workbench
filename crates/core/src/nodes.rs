@@ -154,6 +154,10 @@ pub struct Override {
     pub label: CriticalityLabel,
     /// Why, in the person's words. Required: an override with no reason is not accepted.
     pub reason: String,
+    /// What the criticality score said when the person decided, so an approved override can be read
+    /// against what the approver saw even if later traces move the score.
+    pub computed_label: CriticalityLabel,
+    pub score_at_decision: f64,
     /// Who decided, as the person typed it (there is no authentication in the demo build).
     pub actor: String,
     pub envelope: FactEnvelope,
