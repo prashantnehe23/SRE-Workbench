@@ -87,3 +87,119 @@ fn a_proposal_is_checked_against_its_journey_s_kind() {
     assert!(validate_proposal(JourneyKind::DataPipeline, &sli(Tenet::Availability)).is_err());
     assert!(validate_proposal(JourneyKind::Storage, &sli(Tenet::Quality)).is_err());
 }
+
+// ---- R6: an SLI is a ratio of good events to valid events, never a bare percentile ----
+
+use sre_core::Threshold;
+use sre_core::sli_menu::{RatioError, validate_ratio};
+
+fn latency_sli(threshold: Option<f64>, cond_value: f64, field: &str, op: Comparison) -> Sli {
+    let mut s = sli(Tenet::Latency);
+    s.good.conditions = vec![Condition {
+        field: field.into(),
+        op,
+        value: ConditionValue::One(Scalar::Number(cond_value)),
+    }];
+    s.threshold = threshold.map(|value| Threshold {
+        value,
+        unit: "ms".into(),
+    });
+    s
+}
+
+#[test]
+fn a_latency_sli_is_the_share_of_valid_events_faster_than_a_threshold() {
+    assert!(
+        validate_ratio(&latency_sli(
+            Some(300.0),
+            300.0,
+            "duration_ms",
+            Comparison::Lte
+        ))
+        .is_ok()
+    );
+    assert!(
+        validate_ratio(&latency_sli(
+            Some(300.0),
+            300.0,
+            "duration_ms",
+            Comparison::Lt
+        ))
+        .is_ok()
+    );
+    // No threshold, or the condition does not use it, or it does not compare durations.
+    assert_eq!(
+        validate_ratio(&latency_sli(None, 300.0, "duration_ms", Comparison::Lte)),
+        Err(RatioError::LatencyNeedsThreshold)
+    );
+    assert_eq!(
+        validate_ratio(&latency_sli(
+            Some(300.0),
+            250.0,
+            "duration_ms",
+            Comparison::Lte
+        )),
+        Err(RatioError::LatencyConditionMismatch)
+    );
+    assert_eq!(
+        validate_ratio(&latency_sli(
+            Some(300.0),
+            300.0,
+            "status_code",
+            Comparison::Lte
+        )),
+        Err(RatioError::LatencyConditionMismatch)
+    );
+    assert_eq!(
+        validate_ratio(&latency_sli(
+            Some(300.0),
+            300.0,
+            "duration_ms",
+            Comparison::Gte
+        )),
+        Err(RatioError::LatencyConditionMismatch)
+    );
+}
+
+#[test]
+fn a_bare_percentile_is_not_an_sli() {
+    for field in [
+        "p95",
+        "p99_latency_ms",
+        "latency_percentile",
+        "P50",
+        "duration_p90",
+    ] {
+        let mut s = sli(Tenet::Availability);
+        s.good.conditions[0].field = field.into();
+        assert_eq!(
+            validate_ratio(&s),
+            Err(RatioError::Percentile(field.to_owned())),
+            "{field}"
+        );
+    }
+    // A valid filter on a percentile is refused the same way.
+    let mut s = sli(Tenet::Availability);
+    s.valid.filters = vec![Condition {
+        field: "p95".into(),
+        op: Comparison::Lt,
+        value: ConditionValue::One(Scalar::Number(1.0)),
+    }];
+    assert!(matches!(validate_ratio(&s), Err(RatioError::Percentile(_))));
+    // An ordinary attribute that merely contains a `p` and digits is fine.
+    let mut ok = sli(Tenet::Availability);
+    ok.good.conditions[0].field = "http.status_code".into();
+    assert!(validate_ratio(&ok).is_ok());
+}
+
+#[test]
+fn an_sli_with_no_good_event_conditions_is_not_a_ratio() {
+    let mut s = sli(Tenet::Availability);
+    s.good.conditions.clear();
+    assert_eq!(validate_ratio(&s), Err(RatioError::NoGoodConditions));
+    assert!(
+        RatioError::NoGoodConditions
+            .to_string()
+            .contains("good events")
+    );
+}

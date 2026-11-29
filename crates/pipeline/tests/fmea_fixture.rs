@@ -1,4 +1,4 @@
-//! S6.2 on the golden fixture: the OpenTelemetry demo's checkout journey, through the topology,
+//! S6.2 and S7.2 on the golden fixture: the OpenTelemetry demo's checkout journey, through the topology,
 //! code and service view stages, then the FMEA stage.
 //!
 //! READ THIS BEFORE TRUSTING THE RESULT. The model's answers are AUTHORED by `AuthoredModel` below
@@ -22,6 +22,7 @@ use pipeline::code_stage::run_code_stage;
 use pipeline::fmea::{FmeaConfig, FmeaRun, run_fmea_stage};
 use pipeline::reconcile::run_topology_stage;
 use pipeline::service_view::run_stage as run_service_view;
+use pipeline::sli::{SliRun, run_sli_stage};
 use pipeline::stage::StageEngine;
 use pipeline::store::{MIGRATIONS, StoreFiles, open_with};
 use pipeline::validator::GitSource;
@@ -506,4 +507,237 @@ fn on_the_fixture_every_failure_mode_cites_verified_evidence_and_scores_are_in_r
         .map(|(f, _)| f)
         .expect("checkout -> payment timeout mode");
     assert!(t.occurrence.get() >= 6);
+}
+
+// ---- S7.2: SLIs from the approved FMEA ----
+
+/// Authored like the FMEA model above: one boundary pair at the checkout handler and component SLIs at
+/// the payment call and the cart-clearing call, linking failure modes it finds in the prompt.
+struct AuthoredSli;
+
+impl AuthoredSli {
+    fn links(user: &str, component: &str, modes: &[&str]) -> Vec<String> {
+        user.lines()
+            .filter_map(|l| l.strip_prefix("- "))
+            .filter_map(|l| l.split(" | ").next())
+            .filter(|id| {
+                id.starts_with("failure_mode:")
+                    && id.contains(component)
+                    && modes.iter().any(|m| id.ends_with(m))
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+impl Provider for AuthoredSli {
+    fn id(&self) -> ProviderId {
+        ProviderId::OpenAi
+    }
+    fn supports_json_schema(&self) -> bool {
+        true
+    }
+    fn chat(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        let user = request.user.as_str();
+        let sli = |name: &str,
+                   tenet: &str,
+                   scope: &str,
+                   at: &str,
+                   service: &str,
+                   span: &str,
+                   ms: Option<u32>,
+                   fms: Vec<String>| {
+            json!({
+                "name": name, "tenet": tenet, "scope": scope, "measured_at": at,
+                "valid": {"description": format!("Every {span} span of {service}."), "source": "span", "service": service, "name": span, "filters": []},
+                "good": {"description": if ms.is_some() { "Answered within the threshold." } else { "Did not end in an error." },
+                         "conditions": match ms {
+                             Some(v) => json!([{"field": "duration_ms", "op": "lte", "value": v}]),
+                             None => json!([{"field": "status_code", "op": "neq", "value": "ERROR"}]),
+                         }},
+                "threshold": ms.map_or(Value::Null, |v| json!({"value": v, "unit": "ms"})),
+                "failure_modes": fms, "instrumentation_needed": null,
+                "rationale": "Chosen from the highest-priority failure modes on this path."
+            })
+        };
+        let pay = Self::links(
+            user,
+            "checkout.call.payment.Charge",
+            &["sync_call.error", "sync_call.unavailable"],
+        );
+        let pay_slow = Self::links(user, "checkout.call.payment.Charge", &["sync_call.timeout"]);
+        let cart = Self::links(user, "checkout.call.cart.EmptyCart", &["sync_call.error"]);
+        let all_pay: Vec<String> = pay.iter().chain(pay_slow.iter()).cloned().collect();
+        let place = "component:checkout.handler.PlaceOrder";
+        let charge = "component:checkout.call.payment.Charge";
+        let mut slis = vec![
+            sli(
+                "Checkout availability",
+                "availability",
+                "boundary",
+                place,
+                "checkout",
+                "oteldemo.CheckoutService/PlaceOrder",
+                None,
+                all_pay.clone(),
+            ),
+            sli(
+                "Checkout latency",
+                "latency",
+                "boundary",
+                place,
+                "checkout",
+                "oteldemo.CheckoutService/PlaceOrder",
+                Some(2000),
+                pay_slow.clone(),
+            ),
+            sli(
+                "Payment call availability",
+                "availability",
+                "component",
+                charge,
+                "checkout",
+                "oteldemo.PaymentService/Charge",
+                None,
+                pay,
+            ),
+            sli(
+                "Payment call latency",
+                "latency",
+                "component",
+                charge,
+                "checkout",
+                "oteldemo.PaymentService/Charge",
+                Some(500),
+                pay_slow,
+            ),
+        ];
+        if !cart.is_empty() {
+            slis.push(sli(
+                "Cart clearing availability",
+                "availability",
+                "component",
+                "component:checkout.call.cart.EmptyCart",
+                "checkout",
+                "oteldemo.CartService/EmptyCart",
+                None,
+                cart,
+            ));
+        }
+        let content = json!({ "slis": slis }).to_string();
+        Ok(ChatResponse {
+            content: Redactor::standard().redact_text(&content),
+            usage: Usage {
+                input_tokens: 2500,
+                output_tokens: 700,
+            },
+        })
+    }
+}
+
+fn sli_model() -> Arc<dyn Provider> {
+    if std::env::var("REGENERATE_LLM_FIXTURES").as_deref() == Ok("1") {
+        Arc::new(Recording::new(Arc::new(AuthoredSli), llm_dir()))
+    } else {
+        Arc::new(ReplayProvider::new(llm_dir(), ProviderId::OpenAi))
+    }
+}
+
+#[test]
+fn on_the_fixture_a_latency_and_an_availability_sli_are_proposed_at_the_payment_call() {
+    let w = world();
+    run_fmea(&w);
+    // A person approves the FMEA: its failure modes become `approved`, and the SLI stage may start.
+    w.engine.approve("run1", Stage::Fmea, NOW).unwrap();
+    let provider = sli_model();
+    let redactor = Redactor::standard();
+    let tally = ValidityTally::default();
+    let git = GitSource::new(&w.repo);
+    let report = run_sli_stage(&SliRun {
+        engine: &w.engine,
+        run_id: "run1",
+        journey: &w.journey,
+        provider: provider.as_ref(),
+        model: "gpt-4o-mini",
+        redactor: &redactor,
+        code: &git,
+        commit: &w.commit,
+        now: NOW,
+        budget_tokens: 12_000,
+        tally: &tally,
+    })
+    .unwrap();
+    eprintln!("{report:?}");
+    assert_eq!(
+        (report.boundary, report.component),
+        (2, 3),
+        "{:?}",
+        report.rejected
+    );
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+
+    let slis: Vec<(sre_core::Sli, Status)> = [Status::Proposed, Status::Verified, Status::Approved]
+        .into_iter()
+        .flat_map(|s| w.engine.graph().list_by_status(s).unwrap())
+        .filter_map(|f| match f {
+            StoredFact::Node(n) if n.kind == NodeKind::Sli => {
+                Some((serde_json::from_value(n.body).unwrap(), n.status))
+            }
+            _ => None,
+        })
+        .collect();
+    // Boundary SLIs first (R9): at most 2, then at most 3 component SLIs.
+    assert_eq!(
+        slis.iter()
+            .filter(|(s, _)| s.scope == sre_core::SliScope::Boundary)
+            .count(),
+        2
+    );
+    assert_eq!(
+        slis.iter()
+            .filter(|(s, _)| s.scope == sre_core::SliScope::Component)
+            .count(),
+        3
+    );
+    // The criterion: a latency SLI and an availability SLI at the payment call.
+    let at_payment = |tenet: sre_core::Tenet| {
+        slis.iter().any(|(s, _)| {
+            s.tenet == tenet
+                && s.scope == sre_core::SliScope::Component
+                && w.engine
+                    .graph()
+                    .neighbours(
+                        &s.id,
+                        graph::Direction::Outgoing,
+                        Some(graph::EdgeKind::MeasuredAt),
+                    )
+                    .unwrap()
+                    .iter()
+                    .any(|n| n.node.id.as_str() == "component:checkout.call.payment.Charge")
+        })
+    };
+    assert!(
+        at_payment(sre_core::Tenet::Latency),
+        "a latency SLI at the payment call"
+    );
+    assert!(
+        at_payment(sre_core::Tenet::Availability),
+        "an availability SLI at the payment call"
+    );
+    // Every SLI is a ratio (R6), linked to failure modes, and verified through what it cites (R2).
+    for (s, status) in &slis {
+        sre_core::sli_menu::validate_ratio(s).unwrap();
+        sre_core::sli_menu::validate_proposal(JourneyKind::RequestResponse, s).unwrap();
+        assert_eq!(*status, Status::Verified, "{}", s.id.as_str());
+        let links = w
+            .engine
+            .graph()
+            .neighbours(
+                &s.id,
+                graph::Direction::Outgoing,
+                Some(graph::EdgeKind::Detects),
+            )
+            .unwrap();
+        assert!(!links.is_empty(), "{} links no failure mode", s.id.as_str());
+    }
 }

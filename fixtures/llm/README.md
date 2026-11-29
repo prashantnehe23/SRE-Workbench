@@ -32,3 +32,10 @@ for. They say nothing about how well a real model would analyse this code. Regen
 `REGENERATE_LLM_FIXTURES=1 cargo test -p pipeline --test fmea_fixture -- --test-threads=1`.
 
 (The FMEA recordings were regenerated when the FMEA skill gained its scoring anchors, because the prompt includes the skill; they are still authored.)
+
+**The response for the SLI stage (S7.2) is authored too.** `AuthoredSli` in
+`crates/pipeline/tests/fmea_fixture.rs` writes two boundary SLIs at the checkout handler and three
+component SLIs (payment availability, payment latency, cart clearing), choosing failure mode ids from
+the prompt. It shows that the stage keeps, validates and links such a proposal; it says nothing about
+what a real model would propose. Regenerate with
+`REGENERATE_LLM_FIXTURES=1 cargo test -p pipeline --test fmea_fixture -- --test-threads=1`.

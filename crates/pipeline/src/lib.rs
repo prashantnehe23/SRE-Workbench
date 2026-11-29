@@ -12,6 +12,7 @@ pub mod reconcile;
 pub mod rules;
 pub mod service_view;
 pub mod skills;
+pub mod sli;
 pub mod stage;
 pub mod store;
 pub mod validator;
