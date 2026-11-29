@@ -188,8 +188,17 @@ fn a_bare_percentile_is_not_an_sli() {
     assert!(matches!(validate_ratio(&s), Err(RatioError::Percentile(_))));
     // An ordinary attribute that merely contains a `p` and digits is fine.
     let mut ok = sli(Tenet::Availability);
-    ok.good.conditions[0].field = "http.status_code".into();
-    assert!(validate_ratio(&ok).is_ok());
+    for field in [
+        "http.status_code",
+        "payment.provider_status",
+        "http.response.status",
+        "app.page_count",
+        "peer.service",
+        "port",
+    ] {
+        ok.good.conditions[0].field = field.into();
+        assert!(validate_ratio(&ok).is_ok(), "{field}");
+    }
 }
 
 #[test]

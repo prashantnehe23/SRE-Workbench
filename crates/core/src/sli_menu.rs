@@ -122,16 +122,45 @@ impl fmt::Display for RatioError {
 
 impl std::error::Error for RatioError {}
 
-/// A field that is a percentile: `p` and two digits as a word (`p95`, `p99_latency`, `duration_p90`),
-/// or the word `percentile`.
+/// A field that is a percentile or another quantile: the word `percentile`, `quantile` or `median`,
+/// or a word such as `p95`, `p999`, `pct95`, `p_95` or `p99latency` (a `p` or `pct` then two or
+/// three digits, however it is separated from the rest).
 fn is_percentile(field: &str) -> bool {
     let lower = field.to_ascii_lowercase();
-    if lower.contains("percentile") {
+    if ["percentile", "quantile", "median", "pctl"]
+        .iter()
+        .any(|w| lower.contains(w))
+    {
         return true;
     }
-    lower
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|w| w.len() == 3 && w.starts_with('p') && w[1..].bytes().all(|b| b.is_ascii_digit()))
+    let bytes = lower.as_bytes();
+    let digits_after = |mut at: usize| {
+        let start = at;
+        while at < bytes.len() && bytes[at].is_ascii_digit() {
+            at += 1;
+        }
+        (2..=3).contains(&(at - start))
+    };
+    (0..bytes.len()).any(|i| {
+        let word_start = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if !word_start {
+            return false;
+        }
+        let rest = &lower[i..];
+        let after = if rest.starts_with("pct") {
+            i + 3
+        } else if rest.starts_with('p') {
+            i + 1
+        } else {
+            return false;
+        };
+        let after = if after < bytes.len() && bytes[after] == b'_' {
+            after + 1
+        } else {
+            after
+        };
+        digits_after(after)
+    })
 }
 
 /// Check that an SLI is a ratio of good to valid events (R6): it has good-event conditions, none is
