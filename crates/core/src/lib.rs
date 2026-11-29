@@ -14,6 +14,7 @@ mod nodes;
 pub mod priority;
 pub mod redact;
 pub mod schema;
+pub mod sli_menu;
 
 pub use edges::{
     Affects, CallMode, Calls, Detects, Has, MeasuredAt, SupportedBy, Targets, Traverses,
