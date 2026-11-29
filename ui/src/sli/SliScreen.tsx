@@ -27,16 +27,16 @@ function Problem({ error }: { error: ApiError }) {
 function Position({ v }: { v: SliView }) {
   const elements = useMemo(() => positionElements(v), [v]);
   const container = useRef<HTMLDivElement | null>(null);
-  const [drawn, setDrawn] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     const el = container.current;
     if (!el || elements.length === 0) return;
     try {
       const handle = drawGraph(el, elements, () => undefined);
-      setDrawn(true);
+      setFailed(false);
       return () => handle.destroy();
     } catch {
-      setDrawn(false);
+      setFailed(true);
     }
   }, [elements]);
   return (
@@ -48,7 +48,7 @@ function Position({ v }: { v: SliView }) {
           role="img"
           aria-label={`Where ${v.sli.name} is measured`}
           className="sli-position"
-          hidden={!drawn}
+          hidden={failed}
           style={{ height: 160 }}
         />
       )}

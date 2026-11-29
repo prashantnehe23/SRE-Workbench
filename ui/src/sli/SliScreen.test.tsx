@@ -291,6 +291,11 @@ describe("SLI review screen", () => {
         )
       ).length,
     ).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(
+        screen.queryAllByRole("img", { name: /Where .* is measured/ }),
+      ).toHaveLength(0),
+    );
   });
 
   it("drops an SLI only after the person confirms with their name", async () => {
