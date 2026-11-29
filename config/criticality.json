@@ -1,0 +1,10 @@
+{
+  "note": "Weights of the criticality score (S5.2) and the score at which a service is labelled critical. Judgement, not calibrated: change them here, not in code. Weights must be zero or more and add up to 1.",
+  "weights": {
+    "share": 0.4,
+    "synchronous": 0.3,
+    "failure_propagates": 0.2,
+    "no_alternative_path": 0.1
+  },
+  "critical_at": 0.7
+}
