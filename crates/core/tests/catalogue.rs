@@ -128,5 +128,15 @@ fn a_malformed_data_file_is_refused_with_the_line_and_the_reason() {
     // Comments and blank lines are fine.
     let ok = parse("# a comment\n\nsync_call\tid\tn\tlatency\td\n").unwrap();
     assert_eq!(ok.len(), 1);
-    let _: Option<CatalogueError> = None;
+}
+
+#[test]
+fn windows_line_ends_and_stray_spaces_are_tolerated_and_a_tab_in_a_description_is_loud() {
+    let crlf = parse("sync_call\tid\t name \tlatency\t d \r\n").unwrap();
+    assert_eq!(
+        (crlf[0].name.as_str(), crlf[0].description.as_str()),
+        ("name", "d")
+    );
+    let e = parse("sync_call\tid\tn\tlatency\ta\tb\n").unwrap_err();
+    assert!(e.to_string().contains("5 tab-separated columns"), "{e}");
 }
