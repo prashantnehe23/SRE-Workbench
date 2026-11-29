@@ -17,9 +17,15 @@ use crate::workspace::{ProjectRow, Workspace, WorkspaceError};
 /// Longest project name kept, in characters.
 const MAX_NAME: usize = 100;
 
-fn view(p: &ProjectRow) -> Value {
-    // R8: no simulation exists yet, so no project holds synthetic data.
-    json!({"id": p.id, "name": p.name, "created_at": p.created_at, "contains_synthetic_data": false})
+fn view(ws: &dyn Workspace, p: &ProjectRow) -> Value {
+    // R8: a project holds synthetic data once it holds a simulation.
+    let synthetic = ws
+        .project_spans(&p.id)
+        .ok()
+        .flatten()
+        .and_then(|c| pipeline::baseline::has_simulations(&c, &p.id).ok())
+        .unwrap_or(false);
+    json!({"id": p.id, "name": p.name, "created_at": p.created_at, "contains_synthetic_data": synthetic})
 }
 
 fn now() -> i64 {
@@ -51,14 +57,14 @@ where
 pub async fn list(State(ws): State<Arc<dyn Workspace>>) -> Response {
     blocking(StatusCode::OK, move || {
         let rows = ws.list_projects().map_err(failure)?;
-        Ok(json!({"projects": rows.iter().map(view).collect::<Vec<_>>()}))
+        Ok(json!({"projects": rows.iter().map(|p| view(ws.as_ref(), p)).collect::<Vec<_>>()}))
     })
     .await
 }
 
 pub async fn get(State(ws): State<Arc<dyn Workspace>>, Path(id): Path<String>) -> Response {
     blocking(StatusCode::OK, move || {
-        Ok(view(&ws.get_project(&id).map_err(failure)?))
+        Ok(view(ws.as_ref(), &ws.get_project(&id).map_err(failure)?))
     })
     .await
 }
@@ -84,7 +90,10 @@ pub async fn create(State(ws): State<Arc<dyn Workspace>>, body: Bytes) -> Respon
                 &[("name", format!("must be 1 to {MAX_NAME} characters"))],
             )));
         }
-        Ok(view(&ws.create_project(&name, now()).map_err(failure)?))
+        Ok(view(
+            ws.as_ref(),
+            &ws.create_project(&name, now()).map_err(failure)?,
+        ))
     })
     .await
 }

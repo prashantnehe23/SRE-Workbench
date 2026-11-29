@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.4.0
+  version: 0.5.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -223,6 +223,7 @@ x-examples:
     origin: synthetic
     baseline: *baseline
     failure_reason: null
+    basis: "stub shaped from 240 spans of payment Charge in the store: median 80 ms, spread 0.45, 0.6% errors"
   fmea-row: &fmea-row
     failure_mode: *failure-mode-node
     component_id: "component:checkout.charge"
@@ -808,8 +809,14 @@ paths:
       description: |
         The load generator is open-loop and refuses targets that are not on the allowlist (loopback
         by default); that refusal is a 422 `target_not_allowed` (R16). Results are synthetic (R8).
+
+        The SLI must be approved (409 `sli_not_approved`) and must count spans whose conditions use
+        only `status_code`, `duration_ms` (or `duration`, `latency_ms`), `kind`, `name` and `service`
+        (otherwise 409 `conflict` saying why). The arrival rate is a whole number from 1 to 500.
+        With no `target` the built-in stub is used, shaped from the spans of the SLI's service and
+        span name in the store (`basis` says how). The run takes as long as `duration_seconds`: the
+        answer is 202 with the simulation `running`, and `getSimulation` shows how it ended.
       tags: [simulations]
-      x-status: contract-only
       requestBody:
         required: true
         content:
@@ -822,7 +829,9 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Simulation"}
-              example: {id: sim1, sli_id: "sli:payment-availability", status: running, origin: synthetic, baseline: null, failure_reason: null}
+              example: {id: sim1, sli_id: "sli:payment-availability", status: running, origin: synthetic, baseline: null, failure_reason: null, basis: "stub shaped from 240 spans of payment Charge in the store: median 80 ms, spread 0.45, 0.6% errors"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
@@ -832,7 +841,6 @@ paths:
       operationId: getSimulation
       summary: A simulation and its baseline report
       tags: [simulations]
-      x-status: contract-only
       responses:
         "200":
           description: The simulation; `baseline` is set once it is done.
@@ -1520,7 +1528,7 @@ components:
       required: [sli_id, arrival_rate_per_second, duration_seconds]
       properties:
         sli_id: {type: string}
-        arrival_rate_per_second: {type: number, exclusiveMinimum: 0, maximum: 500}
+        arrival_rate_per_second: {type: number, exclusiveMinimum: 0, maximum: 500, description: A whole number of requests a second.}
         duration_seconds: {type: integer, minimum: 1}
         target: {type: [string, "null"], description: Must be on the allowlist; the default allowlist is loopback (R16).}
     ThresholdPoint:
@@ -1556,10 +1564,11 @@ components:
     Simulation:
       type: object
       additionalProperties: false
-      required: [id, sli_id, status, origin, baseline, failure_reason]
+      required: [id, sli_id, status, origin, baseline, failure_reason, basis]
       properties:
         id: {type: string}
         sli_id: {type: string}
+        basis: {type: string, description: How the built-in stub was shaped (from stored spans, or stated defaults when there are too few).}
         status: {type: string, enum: [running, done, failed, aborted]}
         origin: {type: string, const: synthetic}
         baseline:

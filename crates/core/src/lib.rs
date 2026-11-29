@@ -12,6 +12,7 @@ mod envelope;
 mod error;
 mod nodes;
 pub mod priority;
+pub mod ratio;
 pub mod redact;
 pub mod schema;
 pub mod sli_menu;
@@ -29,3 +30,4 @@ pub use nodes::{
     Override, Rule, RuleKind, Scalar, Score, ScoreSource, ScoreSources, Service, Sli, SliScope,
     Slo, Step, Target, Tenet, Threshold, ValidEvents, rpn,
 };
+pub use ratio::sli_ratio;

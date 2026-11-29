@@ -525,6 +525,13 @@ export interface paths {
          * Run a baseline simulation for an approved SLI
          * @description The load generator is open-loop and refuses targets that are not on the allowlist (loopback
          *     by default); that refusal is a 422 `target_not_allowed` (R16). Results are synthetic (R8).
+         *
+         *     The SLI must be approved (409 `sli_not_approved`) and must count spans whose conditions use
+         *     only `status_code`, `duration_ms` (or `duration`, `latency_ms`), `kind`, `name` and `service`
+         *     (otherwise 409 `conflict` saying why). The arrival rate is a whole number from 1 to 500.
+         *     With no `target` the built-in stub is used, shaped from the spans of the SLI's service and
+         *     span name in the store (`basis` says how). The run takes as long as `duration_seconds`: the
+         *     answer is 202 with the simulation `running`, and `getSimulation` shows how it ended.
          */
         post: operations["createSimulation"];
         delete?: never;
@@ -1198,6 +1205,7 @@ export interface components {
         };
         SimulationCreate: {
             sli_id: string;
+            /** @description A whole number of requests a second. */
             arrival_rate_per_second: number;
             duration_seconds: number;
             /** @description Must be on the allowlist; the default allowlist is loopback (R16). */
@@ -1227,6 +1235,8 @@ export interface components {
         Simulation: {
             id: string;
             sli_id: string;
+            /** @description How the built-in stub was shaped (from stored spans */
+            basis: string;
             /** @enum {string} */
             status: "running" | "done" | "failed" | "aborted";
             /** @constant */
@@ -3562,12 +3572,15 @@ export interface operations {
                      *       "status": "running",
                      *       "origin": "synthetic",
                      *       "baseline": null,
-                     *       "failure_reason": null
+                     *       "failure_reason": null,
+                     *       "basis": "stub shaped from 240 spans of payment Charge in the store: median 80 ms, spread 0.45, 0.6% errors"
                      *     }
                      */
                     "application/json": components["schemas"]["Simulation"];
                 };
             };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             422: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
@@ -3619,7 +3632,8 @@ export interface operations {
                      *         ],
                      *         "observed": null
                      *       },
-                     *       "failure_reason": null
+                     *       "failure_reason": null,
+                     *       "basis": "stub shaped from 240 spans of payment Charge in the store: median 80 ms, spread 0.45, 0.6% errors"
                      *     }
                      */
                     "application/json": components["schemas"]["Simulation"];

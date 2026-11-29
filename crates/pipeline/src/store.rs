@@ -43,6 +43,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "span_links",
         sql: include_str!("../migrations/0004_span_links.sql"),
     },
+    Migration {
+        version: 5,
+        name: "simulation_report",
+        sql: include_str!("../migrations/0005_simulation_report.sql"),
+    },
 ];
 
 /// The schema version this binary writes.

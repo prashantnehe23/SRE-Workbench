@@ -78,7 +78,7 @@ async fn requests_without_a_host_header_are_not_browser_requests_and_are_allowed
 #[tokio::test]
 async fn cross_origin_requests_are_refused_even_without_a_preflight() {
     // A bodiless POST is a "simple" request: the browser sends it without asking first.
-    let start = "/api/projects/p1/simulations";
+    let start = "/api/projects/p1/slos";
     for origin in [
         "https://evil.example",
         "http://localhost:3000",
@@ -98,7 +98,7 @@ async fn cross_origin_requests_are_refused_even_without_a_preflight() {
 
 #[tokio::test]
 async fn the_ui_origin_itself_is_accepted() {
-    let start = "/api/projects/p1/simulations";
+    let start = "/api/projects/p1/slos";
     for (host, origin) in [
         ("127.0.0.1:7878", "http://127.0.0.1:7878"),
         ("localhost:7878", "http://localhost:7878"),
@@ -187,7 +187,7 @@ async fn more_than_one_host_or_origin_header_is_refused() {
 
     let two_origins = Request::builder()
         .method("POST")
-        .uri("/api/projects/p1/simulations")
+        .uri("/api/projects/p1/slos")
         .header("host", "127.0.0.1:7878")
         .header("origin", "http://127.0.0.1:7878")
         .header("origin", "https://evil.example")
@@ -226,7 +226,7 @@ async fn an_absolute_form_or_http2_authority_is_checked_like_a_host_header() {
     // The authority also stands in for a missing Host when an Origin is compared with it.
     let req = Request::builder()
         .method("POST")
-        .uri("http://127.0.0.1:7878/api/projects/p1/simulations")
+        .uri("http://127.0.0.1:7878/api/projects/p1/slos")
         .header("origin", "http://127.0.0.1:9999")
         .body(Body::empty())
         .unwrap();

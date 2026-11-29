@@ -171,6 +171,12 @@ impl FsWorkspace {
             backup_dir: &backups,
         })
         .map_err(|e| failed("open the database", e))?;
+        // A simulation left `running` by a process that has since stopped will never finish.
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        pipeline::baseline::fail_interrupted(&lookup, now_ms)
+            .map_err(|e| failed("mark interrupted simulations", e))?;
         Ok(Self {
             dir: dir.to_path_buf(),
             db_path,
