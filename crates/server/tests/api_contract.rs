@@ -90,6 +90,7 @@ fn sample(name: &str) -> &'static str {
         "evidenceId" => "ev1",
         "componentId" => "component1",
         "ruleId" => "rule1",
+        "position" => "1",
         other => panic!("no sample value for path parameter `{other}`"),
     }
 }
@@ -414,11 +415,11 @@ async fn unknown_routes_and_wrong_methods_use_the_error_shape() {
 
 #[tokio::test]
 async fn data_routes_that_are_not_built_yet_say_so_in_the_error_shape() {
-    let (status, _, body, _) = call("GET", "/api/projects", None).await;
+    let (status, _, body, _) = call("GET", "/api/projects/p1/stages", None).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
     let json: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["code"], "not_implemented");
-    assert_eq!(json["detail"]["operation_id"], "listProjects");
+    assert_eq!(json["detail"]["operation_id"], "listStages");
 }
 
 const BEGIN: &str = "    # --- BEGIN generated from schemas/";

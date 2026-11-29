@@ -31,6 +31,11 @@ pub const ROUTES: &[Route] = &[
         "/api/projects/{projectId}/journey",
         "describeJourney",
     ),
+    r(
+        "PATCH",
+        "/api/projects/{projectId}/journey/steps/{position}",
+        "updateJourneyStep",
+    ),
     r("GET", "/api/projects/{projectId}/stages", "listStages"),
     r(
         "GET",

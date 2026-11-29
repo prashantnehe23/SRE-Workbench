@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createApiClient } from "./api/client";
 import type { Project, StageState } from "./api/types";
-import { type Load, ok, useLoad } from "./load";
+import { type Load, asApiError, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
+import { JourneyView } from "./journey/JourneyView";
 import { ComponentsView } from "./components/ComponentsView";
 import { TopologyView } from "./topology/TopologyView";
 
@@ -21,6 +22,42 @@ function SyntheticIndicator({ active }: { active: boolean | undefined }) {
     >
       {text}
     </div>
+  );
+}
+
+/** Start a project: the name is all it needs. */
+function NewProject({ api, onCreated }: { api: ReturnType<typeof createApiClient>; onCreated: (id: string) => void }) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const create = async () => {
+    setError(null);
+    try {
+      const project = await ok(api.POST("/api/projects", { body: { name } }));
+      setName("");
+      onCreated(project.id);
+    } catch (e) {
+      setError(asApiError(e, "The project could not be created.").message);
+    }
+  };
+  return (
+    <form
+      aria-label="New project"
+      className="project-picker"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void create();
+      }}
+    >
+      <input aria-label="New project name" placeholder="New project name" value={name} onChange={(e) => setName(e.target.value)} />
+      <button type="submit" disabled={!name.trim()}>
+        Create project
+      </button>
+      {error && (
+        <span role="alert" className="problem">
+          {error}
+        </span>
+      )}
+    </form>
   );
 }
 
@@ -78,8 +115,10 @@ function StageNav({ route, stages, navigate }: { route: Route; stages: Load<Stag
 export default function App() {
   const api = useMemo(() => createApiClient(), []);
   const [route, navigate] = useRoute();
-  const projects = useLoad<Project[]>("projects", async () => (await ok(api.GET("/api/projects"))).projects);
-  const stages = useLoad<StageState[]>(route.projectId, async () =>
+  const [projectsVersion, setProjectsVersion] = useState(0);
+  const projects = useLoad<Project[]>(`projects:${projectsVersion}`, async () => (await ok(api.GET("/api/projects"))).projects);
+  const [stagesVersion, setStagesVersion] = useState(0);
+  const stages = useLoad<StageState[]>(`${route.projectId}:${stagesVersion}`, async () =>
     (await ok(api.GET("/api/projects/{projectId}/stages", { params: { path: { projectId: route.projectId ?? "" } } }))).stages,
   );
 
@@ -121,6 +160,13 @@ export default function App() {
             ))}
           </select>
         </label>
+        <NewProject
+          api={api}
+          onCreated={(id) => {
+            setProjectsVersion((v) => v + 1);
+            navigate({ projectId: id, stage: "journey" });
+          }}
+        />
         <SyntheticIndicator active={selected?.contains_synthetic_data} />
       </header>
       {problem && (
@@ -131,7 +177,14 @@ export default function App() {
       <div className="body">
         <StageNav route={route} stages={stages} navigate={navigate} />
         <main>
-          {route.stage === "topology" && route.projectId ? (
+          {route.stage === "journey" && route.projectId ? (
+            <JourneyView
+              api={api}
+              projectId={route.projectId}
+              canEdit={stages.state === "ready" && stages.value.find((s) => s.stage === "journey")?.status === "awaiting_approval"}
+              onChanged={() => setStagesVersion((v) => v + 1)}
+            />
+          ) : route.stage === "topology" && route.projectId ? (
             <TopologyView api={api} projectId={route.projectId} />
           ) : route.stage === "code" && route.projectId ? (
             <ComponentsView

@@ -15,3 +15,7 @@ export type RuleNode = Schemas["RuleNode"];
 export type RuleKind = Schemas["RuleKind"];
 export type EvidenceDetail = Schemas["EvidenceDetail"];
 export type RuleEdited = Schemas["RuleEdited"];
+export type JourneyView = Schemas["JourneyView"];
+export type JourneyDescription = Schemas["JourneyDescription"];
+export type JourneyKind = Schemas["JourneyKind"];
+export type JourneyStep = Schemas["Step"];

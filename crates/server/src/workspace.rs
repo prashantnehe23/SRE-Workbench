@@ -17,11 +17,13 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::models::Models;
 use graph::{DEFAULT_STORE_FILE, DefaultStore};
 use pipeline::gate::Gate;
 use pipeline::stage::{Recovered, StageEngine};
 use pipeline::store::{StoreFiles, open};
 use rusqlite::{Connection, OptionalExtension, params};
+use sre_core::Id;
 
 #[derive(Debug)]
 pub enum WorkspaceError {
@@ -59,6 +61,14 @@ pub struct ConflictRow {
     pub reason: String,
 }
 
+/// A project as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRow {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+}
+
 /// What the HTTP handlers need from the stored data: the gate of a project and its current run,
 /// its graph, and its open conflicts.
 pub trait Workspace: Send + Sync {
@@ -75,6 +85,33 @@ pub trait Workspace: Send + Sync {
     /// rules are checked against it (R2); without it they stay `proposed`.
     fn project_repo(&self, _project_id: &str) -> Result<Option<PathBuf>, WorkspaceError> {
         Ok(None)
+    }
+
+    /// The model the server can ask, or `None` when no provider is configured.
+    fn models(&self) -> Option<Arc<dyn Models>> {
+        None
+    }
+
+    fn list_projects(&self) -> Result<Vec<ProjectRow>, WorkspaceError> {
+        Ok(Vec::new())
+    }
+
+    fn get_project(&self, project_id: &str) -> Result<ProjectRow, WorkspaceError> {
+        Err(WorkspaceError::NoSuchProject(project_id.to_owned()))
+    }
+
+    fn create_project(&self, _name: &str, _now: i64) -> Result<ProjectRow, WorkspaceError> {
+        Err(failed("create a project", "this workspace has no storage"))
+    }
+
+    /// The project's gate, its current run and the run's journey id, starting a run if the project
+    /// has none yet (stage 1 is the first thing a project does).
+    fn project_gate_for_journey(
+        &self,
+        project_id: &str,
+        _now: i64,
+    ) -> Result<(Arc<Gate>, String, Id), WorkspaceError> {
+        Err(WorkspaceError::NoSuchProject(project_id.to_owned()))
     }
 }
 
@@ -105,6 +142,7 @@ pub struct FsWorkspace {
     lookup: Mutex<Connection>,
     gates: Mutex<HashMap<String, Arc<Gate>>>,
     repos: Mutex<HashMap<String, PathBuf>>,
+    models: Mutex<Option<Arc<dyn Models>>>,
 }
 
 fn is_safe_id(id: &str) -> bool {
@@ -133,6 +171,7 @@ impl FsWorkspace {
             lookup: Mutex::new(lookup),
             gates: Mutex::new(HashMap::new()),
             repos: Mutex::new(HashMap::new()),
+            models: Mutex::new(None),
         })
     }
 
@@ -144,6 +183,12 @@ impl FsWorkspace {
             return Err(WorkspaceError::NoSuchProject(project_id.to_owned()));
         }
         Self::lock(&self.repos)?.insert(project_id.to_owned(), repo);
+        Ok(())
+    }
+
+    /// Say which model the server asks (`main` passes [`EnvModels`](crate::models::EnvModels)).
+    pub fn set_models(&self, models: Arc<dyn Models>) -> Result<(), WorkspaceError> {
+        *Self::lock(&self.models)? = Some(models);
         Ok(())
     }
 
@@ -239,6 +284,104 @@ impl FsWorkspace {
 }
 
 impl Workspace for FsWorkspace {
+    fn models(&self) -> Option<Arc<dyn Models>> {
+        self.models.lock().ok().and_then(|m| m.clone())
+    }
+
+    fn list_projects(&self) -> Result<Vec<ProjectRow>, WorkspaceError> {
+        let conn = Self::lock(&self.lookup)?;
+        let mut stmt = conn
+            .prepare("SELECT id, name, created_at FROM projects ORDER BY created_at, id")
+            .map_err(|e| failed("list projects", e))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(ProjectRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    created_at: r.get(2)?,
+                })
+            })
+            .map_err(|e| failed("list projects", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| failed("list projects", e))
+    }
+
+    fn get_project(&self, project_id: &str) -> Result<ProjectRow, WorkspaceError> {
+        let conn = Self::lock(&self.lookup)?;
+        conn.query_row(
+            "SELECT id, name, created_at FROM projects WHERE id = ?1",
+            params![project_id],
+            |r| {
+                Ok(ProjectRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    created_at: r.get(2)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| failed("look up the project", e))?
+        .ok_or_else(|| WorkspaceError::NoSuchProject(project_id.to_owned()))
+    }
+
+    fn create_project(&self, name: &str, now: i64) -> Result<ProjectRow, WorkspaceError> {
+        let conn = Self::lock(&self.lookup)?;
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))
+            .map_err(|e| failed("count projects", e))?;
+        // `p1`, `p2`, ...: the first free number.
+        let mut k = n + 1;
+        loop {
+            let id = format!("p{k}");
+            let done = conn.execute(
+                "INSERT OR IGNORE INTO projects (id, name, created_at) VALUES (?1, ?2, ?3)",
+                params![id, name, now],
+            );
+            match done {
+                Ok(1) => {
+                    return Ok(ProjectRow {
+                        id,
+                        name: name.to_owned(),
+                        created_at: now,
+                    });
+                }
+                Ok(_) => k += 1,
+                Err(e) => return Err(failed("create the project", e)),
+            }
+        }
+    }
+
+    fn project_gate_for_journey(
+        &self,
+        project_id: &str,
+        now: i64,
+    ) -> Result<(Arc<Gate>, String, Id), WorkspaceError> {
+        let gate = self.project_gate_without_run(project_id)?;
+        let run = match self.current_run(project_id) {
+            Ok(run) => run,
+            Err(WorkspaceError::NoRun(_)) => {
+                let run = format!("{project_id}-run1");
+                let journey = format!("journey:{project_id}");
+                gate.engine()
+                    .create_run(&run, project_id, &journey, now)
+                    .map_err(|e| failed("start the first run", e))?;
+                run
+            }
+            Err(e) => return Err(e),
+        };
+        let journey = {
+            let conn = Self::lock(&self.lookup)?;
+            conn.query_row(
+                "SELECT journey_id FROM runs WHERE id = ?1",
+                params![run],
+                |r| r.get::<_, String>(0),
+            )
+            .map_err(|e| failed("read the run's journey", e))?
+        };
+        let journey = Id::new(journey).map_err(|e| failed("the run's journey id", e))?;
+        Ok((gate, run, journey))
+    }
+
     fn project_gate(&self, project_id: &str) -> Result<(Arc<Gate>, String), WorkspaceError> {
         let gate = self.project_gate_without_run(project_id)?;
         let run = self.current_run(project_id)?;

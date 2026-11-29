@@ -5,8 +5,11 @@
 mod components;
 mod error;
 mod guard;
+mod journey;
 pub mod logging;
+pub mod models;
 pub mod otlp;
+mod projects;
 mod protect;
 mod routes;
 mod stages;
@@ -111,6 +114,18 @@ pub fn startup(
 ) -> Result<(Router, Vec<(String, pipeline::stage::Recovered)>), workspace::WorkspaceError> {
     let workspace = Arc::new(workspace::FsWorkspace::open(data_dir)?);
     let recovered = workspace.recover_all(now)?;
+    // The model the stages ask: from the keys in `keys` and `WORKBENCH_MODEL`. None, and the
+    // endpoints that need a model answer 503, when no provider has a key.
+    let setting = std::env::var("WORKBENCH_MODEL").ok();
+    let models = models::EnvModels::new(keys.clone(), setting.as_deref()).map_err(|e| {
+        workspace::WorkspaceError::Failed {
+            context: "choose the model".into(),
+            message: e.to_string(),
+        }
+    })?;
+    if let Some(models) = models {
+        workspace.set_models(Arc::new(models))?;
+    }
     Ok((build_app(keys, workspace), recovered))
 }
 
@@ -132,6 +147,12 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
             "approveStage" => router.on(method, stages::approve),
             "rejectStage" => router.on(method, stages::reject),
             "getTopology" => router.on(method, topology::get),
+            "listProjects" => router.on(method, projects::list),
+            "createProject" => router.on(method, projects::create),
+            "getProject" => router.on(method, projects::get),
+            "getJourney" => router.on(method, journey::get),
+            "describeJourney" => router.on(method, journey::describe),
+            "updateJourneyStep" => router.on(method, journey::update_step),
             "listComponents" => router.on(method, components::list),
             "getEvidence" => router.on(method, components::evidence),
             "getComponent" => router.on(method, components::get),

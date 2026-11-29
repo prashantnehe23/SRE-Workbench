@@ -146,6 +146,11 @@ impl Gate {
         &self.engine
     }
 
+    /// The shared engine, for what must keep it (a metered provider records calls through it).
+    pub fn engine_arc(&self) -> &Arc<StageEngine> {
+        &self.engine
+    }
+
     /// Record a person's decision about a stage that is `awaiting_approval`.
     ///
     /// Refused, with nothing recorded, if the person is not named, the stage is in another state,

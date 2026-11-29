@@ -64,6 +64,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/journey/steps/{position}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                position: components["parameters"]["StepPosition"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Replace the wording of one proposed step (audited)
+         * @description The step becomes `source = human` and stays `proposed`. Only while the journey stage is awaiting approval; otherwise 409.
+         */
+        patch: operations["updateJourneyStep"];
+        trace?: never;
+    };
     "/api/projects/{projectId}/stages": {
         parameters: {
             query?: never;
@@ -967,6 +990,12 @@ export interface components {
             journey: components["schemas"]["Journey"];
             steps: components["schemas"]["Step"][];
         };
+        StepEdit: {
+            name: string;
+            description: string;
+            /** @description Who made the edit; recorded in the audit log. */
+            actor: string;
+        };
         JourneyDescription: {
             name: string;
             kind: components["schemas"]["JourneyKind"];
@@ -1609,6 +1638,7 @@ export interface components {
         ComponentId: string;
         RuleId: string;
         ServiceId: string;
+        StepPosition: number;
         RunId: string;
         EvidenceId: string;
     };
@@ -1852,6 +1882,59 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["JourneyView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateJourneyStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                position: components["parameters"]["StepPosition"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Pay by card",
+                 *       "description": "The card is charged.",
+                 *       "actor": "Alex Rivera"
+                 *     }
+                 */
+                "application/json": components["schemas"]["StepEdit"];
+            };
+        };
+        responses: {
+            /** @description The edited step. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "step:payment",
+                     *       "journey_id": "journey:checkout",
+                     *       "position": 3,
+                     *       "name": "Payment",
+                     *       "description": "The shopper pays for the cart.",
+                     *       "envelope": {
+                     *         "source": "code",
+                     *         "confidence": 0.9,
+                     *         "evidence_ref": "src/checkout/main.go:120-130",
+                     *         "commit": "abc1234",
+                     *         "stage": "code",
+                     *         "status": "verified",
+                     *         "created_at": 1764345600000
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Step"];
                 };
             };
             default: components["responses"]["Error"];

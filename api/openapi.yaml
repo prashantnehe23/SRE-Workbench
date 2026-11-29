@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.3.0
+  version: 0.4.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -228,7 +228,6 @@ paths:
       operationId: listProjects
       summary: List projects
       tags: [projects]
-      x-status: contract-only
       responses:
         "200":
           description: All projects.
@@ -241,7 +240,6 @@ paths:
       operationId: createProject
       summary: Create a project
       tags: [projects]
-      x-status: contract-only
       requestBody:
         required: true
         content:
@@ -263,7 +261,6 @@ paths:
       operationId: getProject
       summary: Get a project
       tags: [projects]
-      x-status: contract-only
       responses:
         "200":
           description: The project.
@@ -279,7 +276,6 @@ paths:
       operationId: getJourney
       summary: The project's journey with its steps
       tags: [journey]
-      x-status: contract-only
       responses:
         "200":
           description: The journey; 404 `not_found` until one has been described.
@@ -293,7 +289,6 @@ paths:
       summary: Describe (or re-describe) the journey; the model proposes its steps (stage 1)
       description: "Idempotent (R18): describing again replaces the proposed steps."
       tags: [journey]
-      x-status: contract-only
       requestBody:
         required: true
         content:
@@ -312,6 +307,28 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/JourneyView"}
               example: *journey-view
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/journey/steps/{position}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/StepPosition"}]
+    patch:
+      operationId: updateJourneyStep
+      summary: Replace the wording of one proposed step (audited)
+      description: The step becomes `source = human` and stays `proposed`. Only while the journey stage is awaiting approval; otherwise 409.
+      tags: [journey]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StepEdit"}
+            example: {name: Pay by card, description: The card is charged., actor: Alex Rivera}
+      responses:
+        "200":
+          description: The edited step.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Step"}
+              example: *step
         default: {$ref: "#/components/responses/Error"}
 
   /api/projects/{projectId}/stages:
@@ -1040,6 +1057,7 @@ components:
     ComponentId: {name: componentId, in: path, required: true, schema: {type: string, minLength: 1}}
     RuleId: {name: ruleId, in: path, required: true, schema: {type: string, minLength: 1}}
     ServiceId: {name: serviceId, in: path, required: true, schema: {type: string, minLength: 1}}
+    StepPosition: {name: position, in: path, required: true, schema: {type: integer, minimum: 1}}
     RunId: {name: runId, in: path, required: true, schema: {type: string, minLength: 1}}
     EvidenceId: {name: evidenceId, in: path, required: true, schema: {type: string, minLength: 1}}
 
@@ -1227,6 +1245,14 @@ components:
       properties:
         journey: {$ref: "#/components/schemas/Journey"}
         steps: {type: array, items: {$ref: "#/components/schemas/Step"}}
+    StepEdit:
+      type: object
+      additionalProperties: false
+      required: [name, description, actor]
+      properties:
+        name: {type: string, minLength: 1}
+        description: {type: string, minLength: 1}
+        actor: {type: string, minLength: 1, description: Who made the edit; recorded in the audit log.}
     JourneyDescription:
       type: object
       additionalProperties: false

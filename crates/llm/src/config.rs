@@ -80,6 +80,7 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 /// The configured provider keys.
+#[derive(Clone)]
 pub struct ProviderKeys {
     keys: Vec<(ProviderId, Secret)>,
 }
