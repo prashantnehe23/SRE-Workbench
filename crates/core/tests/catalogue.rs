@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sre_core::catalogue::{BUNDLED, CatalogueError, failure_modes, find, for_kind, parse};
+use sre_core::catalogue::{BUNDLED, failure_modes, find, for_kind, parse};
 use sre_core::{ComponentKind, Tenet};
 
 const KINDS: [ComponentKind; 5] = [

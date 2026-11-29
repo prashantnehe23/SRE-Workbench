@@ -3,6 +3,7 @@ pub mod code_stage;
 pub mod context;
 pub mod criticality;
 pub mod enrich;
+pub mod fmea;
 pub mod gate;
 pub mod journey;
 pub mod metering;

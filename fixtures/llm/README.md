@@ -23,3 +23,10 @@ Recordings hold redacted text only.
 at checkout" (steps: review cart, place order, payment, confirmation). A test that finds those
 steps in it shows the pipeline handles a good answer, not that a model would produce one. Rewrite it
 with `REGENERATE_LLM_FIXTURES=1 cargo test -p pipeline --test journey`.
+
+**The responses for the FMEA stage (S6.2) are authored too.** `AuthoredModel` in
+`crates/pipeline/tests/fmea_fixture.rs` writes one answer per critical component of the checkout
+journey, after the author read the demo's code and its answer key. They show that the stage's rule
+minimums, evidence checks and ranking turn a sensible analysis into the ranking the criterion asks
+for. They say nothing about how well a real model would analyse this code. Regenerate with
+`REGENERATE_LLM_FIXTURES=1 cargo test -p pipeline --test fmea_fixture -- --test-threads=1`.

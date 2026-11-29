@@ -1,0 +1,6 @@
+{
+  "note": "Scores the FMEA rules set where there is evidence (S6.2, R3). Each is a minimum on the 1 to 10 scale: the model may score higher, never lower. Judgement, not calibrated: change them here, not in code.",
+  "severity_when_critical_and_synchronous": 8,
+  "occurrence_when_no_timeout": 6,
+  "detection_when_not_observed": 8
+}

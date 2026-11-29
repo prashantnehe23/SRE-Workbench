@@ -298,7 +298,7 @@ As an SRE I want failure modes scored so that I know which weaknesses make or br
 - Severity, occurrence and detection are each 1 to 10; risk priority number = S × O × D.
 - Rules set scores where evidence exists (R3): no timeout configured raises occurrence; no span or metric on the path sets detection to 8 or higher; critical and synchronous sets severity to 8 or higher. The model proposes the rest with a written rationale.
 - Every failure mode cites at least one verified fact (R2).
-- On the fixture, at least 4 of the 5 answer-key failure modes appear in the top 10 by risk priority number.
+- On the fixture, at least 6 of the 7 answer-key failure modes that are about a critical component with extracted code facts appear in the top 10 by risk priority number. (Amended 29 November 2026 on the owner's decision: this said "4 of the 5", written before the answer key grew to 9 entries; the 2 about the Kafka consumers are outside S6.2, which analyses critical components only.)
 
 **S6.3 FMEA review** — Must
 As a team I want to review and adjust the analysis so that scores reflect our judgement.
