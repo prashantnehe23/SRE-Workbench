@@ -5,6 +5,7 @@ pub mod criticality;
 pub mod enrich;
 pub mod fmea;
 pub mod gate;
+pub mod instrumentation;
 pub mod journey;
 pub mod metering;
 pub mod projection;

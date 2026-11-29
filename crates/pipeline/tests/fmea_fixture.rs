@@ -740,4 +740,39 @@ fn on_the_fixture_a_latency_and_an_availability_sli_are_proposed_at_the_payment_
             .unwrap();
         assert!(!links.is_empty(), "{} links no failure mode", s.id.as_str());
     }
+
+    // S7.3: the instrumentation plan, worked out from the spans in the store.
+    let plans = pipeline::instrumentation::plan_all(&w.engine, &redactor).unwrap();
+    assert_eq!(plans.len(), 5);
+    let conn = rusqlite::Connection::open(w._dir.path().join("w.db")).unwrap();
+    for (id, p) in &plans {
+        eprintln!(
+            "{}: existing {} spans {:?} add {:?}",
+            id.as_str(),
+            p.existing,
+            p.existing_spans,
+            p.to_add.iter().map(|a| &a.name).collect::<Vec<_>>()
+        );
+        // Every span named as existing is in the store.
+        for span in &p.existing_spans {
+            let n: i64 = conn
+                .query_row("SELECT COUNT(*) FROM spans WHERE name = ?1", [span], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert!(n > 0, "{span} is claimed to exist");
+        }
+    }
+    for want in [
+        "sli:component.checkout.call.payment.Charge.availability",
+        "sli:component.checkout.call.payment.Charge.latency",
+    ] {
+        let (_, p) = plans
+            .iter()
+            .find(|(id, _)| id.as_str() == want)
+            .unwrap_or_else(|| panic!("no plan for {want}"));
+        assert!(p.existing, "{want}: {p:?}");
+        assert_eq!(p.existing_spans, ["oteldemo.PaymentService/Charge"]);
+        assert!(p.to_add.is_empty());
+    }
 }
