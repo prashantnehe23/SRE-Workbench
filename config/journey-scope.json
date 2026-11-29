@@ -1,0 +1,4 @@
+{
+  "note": "Services that are never part of a journey, however often its traces touch them (S5.1). flagd is the OpenTelemetry demo's feature-flag service: cart and payment evaluate flags in most checkouts, but it is platform plumbing, not a step of the journey. The projection drops these and names them in its result.",
+  "exclude_services": ["flagd"]
+}

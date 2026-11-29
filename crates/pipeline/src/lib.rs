@@ -4,6 +4,7 @@ pub mod context;
 pub mod enrich;
 pub mod gate;
 pub mod metering;
+pub mod projection;
 pub mod reconcile;
 pub mod rules;
 pub mod skills;
