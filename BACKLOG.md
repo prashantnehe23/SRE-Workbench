@@ -477,6 +477,23 @@ As an architect I want to know how to move to a shared Neo4j so that the path be
 
 ---
 
+## Post-demo backlog (not part of the demo build)
+
+These items are needed before the workbench can analyse code other than the demo's. They are **not** part of the demo, are not in the build order, and have no acceptance criteria yet. **Before any of them is started, an appropriate design must be written and agreed** (a design section in `DESIGN.md` and an ADR in `docs/adr/` for each decision that is expensive to reverse), and its stories and criteria added here. Do not build them from the one-line descriptions below. Each item came out of what E4 left demo-specific; the E4 limits are recorded in `PROGRESS.md` (S4.1 to S4.4).
+
+| Id | Item | Why it is needed | Design questions to settle first |
+|---|---|---|---|
+| X1 | Project setup and repository registration | The server never registers a repository (`FsWorkspace::set_repo` is not called from `main`), so edits to rules stay unverified and evidence links show "source not available". | How a project, its journey and its repository are created and stored; where checkouts live; how a commit is pinned and refreshed; who may register one. |
+| X2 | Repository connection beyond a local checkout | Real systems are remote, private and large. | Remote clone and fetch, credential handling that keeps R12 (no secret to a model, the browser or a log), size limits, sparse checkout, how a dirty or moving branch is handled. |
+| X3 | Pluggable language extractors | Structural extraction (S4.2) reads only Go and JavaScript. Java, Python, C#, Rust, TypeScript and others each need their own. | An extractor interface and its output contract; how an extractor is tested and versioned; what the workbench does for a language with no extractor (refuse, or model-only with a visible lower-trust label, given R3 prefers deterministic first). |
+| X4 | Broader framework and client coverage | The extractor recognises the demo's gRPC, HTTP and Kafka patterns only; other clients, queues, datastores and retry libraries are missed. | A catalogue of call patterns and how it is extended and tested; false-positive and false-negative handling; how missed calls are surfaced rather than silently absent. |
+| X5 | Service-to-code mapping beyond names | S4.1 maps services by name, Dockerfile path or build context. Monorepos, shared libraries, Kubernetes-only deployments and mismatched names map badly. | Other deployment sources (Kubernetes, Helm, Terraform), how a person confirms or corrects a mapping, how shared code is attributed to several services. |
+| X6 | Evaluation on real models and real repositories | All recorded model responses are authored, so enrichment quality and the 90% evidence-coverage target are unmeasured on real output. | An evaluation set beyond the demo, captured recordings, which metrics, the pass bar, how results are kept honest when models change. |
+| X7 | Richer editing in the component view | S4.4 edits a rule's wording and kind only. Timeouts and retries are shown but not editable, rules cannot be added, and the evidence link shows lines but is not a source viewer. | What a human fact may change on a call edge, how an added rule is evidenced and validated (R2), a source viewer with a repository URL or local viewer. |
+| X8 | Visibility of what the gates turn away | Enrichment findings rejected by the gates (wrong component, outside the shown code, duplicate, over the cap) exist only in an in-memory report. | Whether rejections are stored as facts, audit entries or a report, and how a reviewer sees them next to unverified rules. |
+
+Related entries already under "Deferred" below (languages beyond Go and JavaScript, production hardening) are the same work seen from the scope side; X3 and X4 are where that work is designed.
+
 ## Deferred (not in this backlog's scope)
 
 Authentication and roles; Anthropic, Gemini, Bedrock and Azure adapters; local model endpoints; gRPC canned-response stubs; languages beyond Go and JavaScript; a worked data-pipeline journey; multi-user storage; learned criticality from incident history; production hardening.
