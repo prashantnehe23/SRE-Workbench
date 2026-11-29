@@ -329,3 +329,62 @@ fn a_run_cut_short_by_a_restart_is_marked_failed() {
     assert_eq!(s.status, RunStatus::Failed);
     assert!(s.failure_reason.unwrap().contains("stopped"));
 }
+
+#[test]
+fn a_second_run_of_the_same_sli_is_refused_while_one_is_running() {
+    let (_d, c) = store();
+    prepare(&c, "p1", &sli(100.0), &params(10, 1), "sim1", NOW_MS).unwrap();
+    let again = prepare(&c, "p1", &sli(100.0), &params(10, 1), "sim2", NOW_MS).unwrap_err();
+    assert!(matches!(again, BaselineError::AlreadyRunning(_)), "{again}");
+    // Once the first has ended, another may start.
+    fail_interrupted(&c, NOW_MS).unwrap();
+    prepare(&c, "p1", &sli(100.0), &params(10, 1), "sim3", NOW_MS).unwrap();
+}
+
+#[tokio::test]
+async fn a_run_against_a_target_of_the_persons_own_says_so_and_does_not_keep_the_address() {
+    let (_d, mut c) = store();
+    let closed = {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap()
+    };
+    let p = SimulationParams {
+        target: Some(format!("http://user:secret@{closed}/p")),
+        ..params(100, 3)
+    };
+    let sim = baseline_of(&mut c, &sli(100.0), p).await;
+    assert!(sim.basis.contains("your own target"), "{}", sim.basis);
+    assert!(!sim.basis.contains("stub shaped"), "{}", sim.basis);
+    let config: String = c
+        .query_row(
+            "SELECT config_json FROM simulations WHERE id = 'sim1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!config.contains("secret"), "{config}");
+}
+
+#[tokio::test]
+async fn the_finish_time_is_when_the_run_really_ended() {
+    let (_d, mut c) = store();
+    spans(&c, 10, 10.0, 0);
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    // Started "long ago" by the caller's clock, so a start-plus-duration finish would be in the past.
+    let prepared = prepare(&c, "p1", &sli(500.0), &params(10, 1), "sim1", 1_000).unwrap();
+    run(&mut c, prepared).await;
+    let finished: i64 = c
+        .query_row(
+            "SELECT finished_at FROM simulations WHERE id = 'sim1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        finished >= before,
+        "finished_at {finished} is before the run began ({before})"
+    );
+}

@@ -59,6 +59,8 @@ pub enum BaselineError {
     NotAllowed(String),
     /// The request makes no sense; says which part.
     Invalid(String),
+    /// A simulation of this SLI is still running; says which.
+    AlreadyRunning(String),
     Db(rusqlite::Error),
 }
 
@@ -72,6 +74,10 @@ impl fmt::Display for BaselineError {
             BaselineError::Unsupported(m) => write!(f, "the SLI cannot be simulated: {m}"),
             BaselineError::NotAllowed(m) => write!(f, "the target is not allowed (R16): {m}"),
             BaselineError::Invalid(m) => write!(f, "the simulation is not valid: {m}"),
+            BaselineError::AlreadyRunning(id) => write!(
+                f,
+                "simulation {id} of this SLI is still running; wait for it to end"
+            ),
             BaselineError::Db(e) => write!(f, "the store could not be read or written: {e}"),
         }
     }
@@ -301,17 +307,35 @@ pub fn prepare(
             p.duration_seconds
         )));
     }
+    let mut target_host = None;
     if let Some(t) = &p.target {
-        Allowlist::loopback().check(t).map_err(|e| match e {
+        let uri = Allowlist::loopback().check(t).map_err(|e| match e {
             LoadError::NotAllowed(m) => BaselineError::NotAllowed(m),
             LoadError::Invalid(m) => BaselineError::Invalid(m),
         })?;
+        // Only the host is kept: an address can carry a user name and password (R12).
+        target_host = uri.host().map(str::to_owned);
     }
-    let shape = fit_stub(conn, sli)?;
+    let running: Option<String> = conn
+        .query_row(
+            "SELECT id FROM simulations WHERE project_id = ?1 AND sli_id = ?2 AND status = 'running' LIMIT 1",
+            params![project_id, sli.id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = running {
+        return Err(BaselineError::AlreadyRunning(id));
+    }
+    let mut shape = fit_stub(conn, sli)?;
+    if let Some(host) = &target_host {
+        shape.basis = format!(
+            "sent to your own target ({host}); the built-in stub was not used, so no stub was shaped from the spans in the store"
+        );
+    }
     let config = json!({
         "arrival_rate_per_second": p.arrival_rate_per_second,
         "duration_seconds": p.duration_seconds,
-        "target": p.target,
+        "target_host": target_host,
         "stub": {"median_ms": shape.median_ms, "sigma": shape.sigma, "error_rate": shape.error_rate},
         "basis": shape.basis,
     });
@@ -387,10 +411,11 @@ fn unix_nanos(ms: i64) -> i64 {
 /// as `failed` with its reason.
 pub async fn run(conn: &mut Connection, prepared: Prepared) -> Simulation {
     let outcome = execute(conn, &prepared).await;
-    let finished_ms = prepared.started_ms
-        + i64::try_from(prepared.params.duration_seconds)
-            .unwrap_or(0)
-            .saturating_mul(1000);
+    let finished_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(prepared.started_ms, |d| {
+            i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+        });
     let (status, baseline, reason) = match outcome {
         Ok((baseline, None)) => (RunStatus::Done, Some(baseline), None),
         Ok((_, Some(why))) => (RunStatus::Aborted, None, Some(why)),

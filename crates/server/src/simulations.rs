@@ -50,7 +50,9 @@ fn bad(field: &str, m: impl Into<String>) -> Failure {
 fn baseline_failure(e: BaselineError) -> Failure {
     Box::new(match e {
         BaselineError::NotApproved => ApiError::conflict("sli_not_approved", e.to_string()),
-        BaselineError::Unsupported(_) => ApiError::conflict("conflict", e.to_string()),
+        BaselineError::Unsupported(_) | BaselineError::AlreadyRunning(_) => {
+            ApiError::conflict("conflict", e.to_string())
+        }
         BaselineError::NotAllowed(_) => ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "target_not_allowed",
