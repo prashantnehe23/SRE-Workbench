@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- S8.4: SLI engine. `telemetry::sli_engine` counts good and valid events per 1-minute bucket (by end time, duplicates once) from stored spans or simulation results, keeps an HDR histogram for p50, p95 and p99 (display only), and stores buckets in `sli_buckets` with their origin, replacing earlier rows. New dependency: `hdrhistogram`.
 - S8.3: load generator. `sim::load::run` sends at a fixed arrival rate (open loop), measures each latency from the time the request was due, refuses any target not on the allowlist before anything is sent (loopback by default, R16), fills `{{seq}}` and other variables into a body template, and stops after 20 connection failures in a row. Reports carry `origin = synthetic`. The 60 s run at 500 requests a second is an ignored test run by hand.
 - S8.1: HTTP stub. `sim::stub` serves configured routes (status, body, fixed, uniform or log-normal latency, error rate) on loopback only (R19), with seeded random draws so runs repeat. Tests check mean latency and error rate within 10% over 1,000 real requests. New `sim` dependencies: axum, rand, serde, tokio.
 - S7.4 follow-ups: each SLI card draws where it is measured (callers, the measured component, what it calls; `SliView.position` gained `called_by`), and dropping an SLI needs a written reason (`SliUpdate.reason`, at least 15 characters, redacted, kept in the audit log). Contract change, both sides updated.

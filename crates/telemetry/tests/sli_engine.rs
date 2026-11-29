@@ -376,3 +376,57 @@ fn a_stored_span_that_starts_in_one_minute_and_ends_in_the_next_counts_in_the_se
     let c = compute(&spec, events_from_spans(&conn, &spec).unwrap()).unwrap();
     assert_eq!(c.buckets.keys().copied().collect::<Vec<_>>(), vec![BASE]);
 }
+
+#[test]
+fn a_span_that_ends_before_it_starts_is_valid_but_never_good() {
+    let dir = TempDir::new().unwrap();
+    let conn = db(&dir);
+    let spec = sli(EventSource::Span, vec![]);
+    let e = event("skew", BASE as f64, 0.0, "ok");
+    insert_span(&conn, &e, e.end_unix_nano + 5_000_000, "ok"); // starts 5 ms after it ends
+    let c = compute(&spec, events_from_spans(&conn, &spec).unwrap()).unwrap();
+    let b = c.buckets.get(&BASE).unwrap();
+    assert_eq!((b.good, b.valid), (0, 1));
+}
+
+#[test]
+fn kind_ignores_case_text_has_no_order_and_a_missing_field_is_never_not_equal() {
+    let mut s = sli(EventSource::Span, vec![]);
+    s.good.conditions = vec![cond("kind", Comparison::Eq, Scalar::Text("CLIENT".into()))];
+    let c = compute(&s, vec![event("a", BASE as f64, 1.0, "ok")]).unwrap();
+    assert_eq!(c.buckets.get(&BASE).unwrap().good, 1);
+
+    s.good.conditions = vec![cond("name", Comparison::Lt, Scalar::Text("Zebra".into()))];
+    let c = compute(&s, vec![event("a", BASE as f64, 1.0, "ok")]).unwrap();
+    assert_eq!(
+        c.buckets.get(&BASE).unwrap().good,
+        0,
+        "text cannot be put in order"
+    );
+
+    s.good.conditions = vec![cond("tier", Comparison::Neq, Scalar::Text("gold".into()))];
+    let c = compute(&s, vec![event("a", BASE as f64, 1.0, "ok")]).unwrap();
+    assert_eq!(
+        c.buckets.get(&BASE).unwrap().good,
+        0,
+        "no `tier` attribute: not shown to differ"
+    );
+}
+
+#[test]
+fn a_server_error_answer_in_a_simulation_is_not_good() {
+    let spec = sli(EventSource::Span, vec![]);
+    let results: Vec<SimulatedRequest> = [200u16, 499, 500, 503]
+        .iter()
+        .enumerate()
+        .map(|(i, s)| SimulatedRequest {
+            id: format!("r{i}"),
+            completed_unix_nano: BASE * SEC,
+            latency_ms: 5.0,
+            status: Some(*s),
+        })
+        .collect();
+    let c = compute(&spec, events_from_simulation(&spec, &results)).unwrap();
+    let b = c.buckets.get(&BASE).unwrap();
+    assert_eq!((b.good, b.valid), (2, 4));
+}

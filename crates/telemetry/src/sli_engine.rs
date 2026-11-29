@@ -263,7 +263,13 @@ pub fn events_from_spans(conn: &Connection, sli: &Sli) -> Result<Vec<Event>, Eng
             name: r.get(3)?,
             kind: r.get(4)?,
             status_code: status.unwrap_or_else(|| "unset".to_owned()),
-            duration_ms: (end - start) as f64 / 1_000_000.0,
+            // A span that ends before it starts (clock skew) has no usable duration: it stays a
+            // valid event, but no duration condition can show it good.
+            duration_ms: if end >= start {
+                (end - start) as f64 / 1_000_000.0
+            } else {
+                f64::NAN
+            },
             end_unix_nano: end,
             attributes: attrs
                 .and_then(|a| serde_json::from_str::<Value>(&a).ok())
