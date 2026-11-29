@@ -7,19 +7,26 @@ import { isStage } from "./stages";
 export interface Route {
   projectId: string | null;
   stage: Stage | null;
+  /** The component open in the code stage's detail drawer. */
+  component?: string | null;
 }
 
 export function parseRoute(pathname: string): Route {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
-  if (parts[0] !== "projects" || !parts[1]) return { projectId: null, stage: null };
+  if (parts[0] !== "projects" || !parts[1]) return { projectId: null, stage: null, component: null };
   const stage = parts[2] === "stages" && isStage(parts[3]) ? parts[3] : null;
-  return { projectId: parts[1], stage };
+  const component = stage === "code" && parts[4] === "components" && parts[5] ? parts[5] : null;
+  return { projectId: parts[1], stage, component };
 }
 
 export function routePath(route: Route): string {
   if (!route.projectId) return "/";
   const base = `/projects/${encodeURIComponent(route.projectId)}`;
-  return route.stage ? `${base}/stages/${route.stage}` : base;
+  if (!route.stage) return base;
+  const stage = `${base}/stages/${route.stage}`;
+  return route.stage === "code" && route.component
+    ? `${stage}/components/${encodeURIComponent(route.component)}`
+    : stage;
 }
 
 export function useRoute(): [Route, (route: Route, replace?: boolean) => void] {

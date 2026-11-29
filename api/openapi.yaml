@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.2.0
+  version: 0.3.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -81,6 +81,40 @@ x-examples:
       cause: The payment provider is slow.
       tenet: latency
       envelope: *envelope
+  component-node: &component-node
+    kind: component
+    id: "component:checkout.call.payment.Charge"
+    name: Charge
+    body:
+      id: "component:checkout.call.payment.Charge"
+      service_id: "service:checkout"
+      name: Charge
+      kind: synchronous_call
+      envelope: *envelope
+  rule-node: &rule-node
+    kind: rule
+    id: "rule:llm:checkout.call.payment.Charge.1a2b3c4d"
+    name: "On timeout the request is aborted and an error is returned to the user."
+    body:
+      id: "rule:llm:checkout.call.payment.Charge.1a2b3c4d"
+      component_id: "component:checkout.call.payment.Charge"
+      kind: timeout
+      statement: "On timeout the request is aborted and an error is returned to the user."
+      envelope: {source: llm, confidence: 0.8, evidence_ref: "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d", commit: "dedc0178918e260823323b8d95005a8cb924b007", stage: code, status: verified, created_at: 1764345600000}
+  evidence-node: &evidence-node
+    kind: evidence
+    id: "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d"
+    name: "src/checkout/main.go:520-524"
+    body:
+      id: "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d"
+      locator: {type: code, file: "src/checkout/main.go", line_start: 520, line_end: 524, symbol: Charge}
+      envelope: {source: llm, confidence: 0.8, evidence_ref: "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d", commit: "dedc0178918e260823323b8d95005a8cb924b007", stage: code, status: verified, created_at: 1764345600000}
+  component-call-edge: &component-call-edge
+    kind: CALLS
+    id: "CALLS|component:checkout.call.payment.Charge|service:payment"
+    from: "component:checkout.call.payment.Charge"
+    to: "service:payment"
+    body: {from: "component:checkout.call.payment.Charge", to: "service:payment", protocol: grpc, mode: sync, timeout_ms: 1000, retries: 0, envelope: *envelope}
   stage-state: &stage-state
     stage: journey
     run_id: run1
@@ -453,6 +487,106 @@ paths:
                     reason: The manifest declares a call that traces never show.
         default: {$ref: "#/components/responses/Error"}
 
+  /api/projects/{projectId}/components:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: listComponents
+      summary: The components the code stage found, with the service each belongs to
+      description: Components that are not rejected. Each node's `body.envelope` carries its source, confidence and status.
+      tags: [graph]
+      responses:
+        "200":
+          description: The components.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ComponentList"}
+              example: {components: [*component-node]}
+        "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/components/{componentId}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/ComponentId"}]
+    get:
+      operationId: getComponent
+      summary: A component with its rules, outbound calls (timeout and retries) and the evidence they cite
+      description: |
+        Rules and calls that are not rejected, including `proposed` ones: a rule whose citation did not
+        verify is shown with that status, not hidden. 404 `not_found` if the component does not exist.
+      tags: [graph]
+      responses:
+        "200":
+          description: The component's detail.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ComponentDetail"}
+              example: {component: *component-node, calls: [*component-call-edge], rules: [*rule-node], evidence: [*evidence-node]}
+        "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/rules/{ruleId}:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/RuleId"}]
+    put:
+      operationId: updateRule
+      summary: Edit a rule's wording and kind; the edit is a `human` fact that goes through the validator (R2)
+      description: |
+        Only while the code stage is awaiting approval (409 `conflict` otherwise). The rule keeps the
+        evidence it cited. The validator checks that evidence: if it holds the rule becomes `verified`,
+        else it stays `proposed` and `unverified_reason` says why (also when the project has no
+        repository registered). The edit is audited. 400 `invalid_request` for an empty or over-long
+        statement or an unnamed editor; 404 if the rule does not exist or was rejected.
+      tags: [graph]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RuleEdit"}
+            example: {editor_name: Alex Rivera, kind: timeout, statement: "On timeout the request is aborted and the shopper sees an error."}
+      responses:
+        "200":
+          description: The rule as stored after the edit.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RuleEdited"}
+              example: {rule: *rule-node, unverified_reason: null}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/rules/{ruleId}/reject:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/RuleId"}]
+    post:
+      operationId: rejectRule
+      summary: Reject a rule; it leaves the stage's output and the stage can still be approved without it
+      description: Same conditions and errors as `updateRule`. Audited.
+      tags: [graph]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RuleRejection"}
+            example: {editor_name: Alex Rivera, reason: The code does not do this.}
+      responses:
+        "200":
+          description: The rule, now rejected.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RuleNode"}
+              example:
+                kind: rule
+                id: "rule:llm:checkout.call.payment.Charge.1a2b3c4d"
+                name: "On timeout the request is aborted and an error is returned to the user."
+                body:
+                  id: "rule:llm:checkout.call.payment.Charge.1a2b3c4d"
+                  component_id: "component:checkout.call.payment.Charge"
+                  kind: timeout
+                  statement: "On timeout the request is aborted and an error is returned to the user."
+                  envelope: {source: llm, confidence: 0.8, evidence_ref: "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d", commit: "dedc0178918e260823323b8d95005a8cb924b007", stage: code, status: rejected, created_at: 1764345600000}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
   /api/projects/{projectId}/service-view:
     parameters: [{$ref: "#/components/parameters/ProjectId"}]
     get:
@@ -592,6 +726,7 @@ paths:
                       id: "evidence:1"
                       locator: {type: code, file: src/checkout/main.go, line_start: 120, line_end: 130, symbol: charge}
                       envelope: *envelope
+        "404": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/projects/{projectId}/slis/{sliId}/slo-options:
@@ -801,11 +936,11 @@ paths:
       operationId: getEvidence
       summary: Resolve an evidence node to the source it points at
       description: |
-        `excerpt` is the cited code lines, or a summary of the cited span, so the UI can show what a
-        fact rests on. It is null when the source is not available, for example a document that is
-        not stored.
+        `excerpt` is the cited code lines (numbered, as `N: text`), or a summary of the cited span, so
+        the UI can show what a fact rests on. It is null when the source is not available: a document
+        that is not stored, or code evidence in a project with no repository registered.
+        404 `not_found` if the evidence does not exist.
       tags: [evidence]
-      x-status: contract-only
       responses:
         "200":
           description: The evidence node and what it points at.
@@ -902,6 +1037,8 @@ components:
     SliId: {name: sliId, in: path, required: true, schema: {type: string, minLength: 1}}
     SloId: {name: sloId, in: path, required: true, schema: {type: string, minLength: 1}}
     SimulationId: {name: simulationId, in: path, required: true, schema: {type: string, minLength: 1}}
+    ComponentId: {name: componentId, in: path, required: true, schema: {type: string, minLength: 1}}
+    RuleId: {name: ruleId, in: path, required: true, schema: {type: string, minLength: 1}}
     ServiceId: {name: serviceId, in: path, required: true, schema: {type: string, minLength: 1}}
     RunId: {name: runId, in: path, required: true, schema: {type: string, minLength: 1}}
     EvidenceId: {name: evidenceId, in: path, required: true, schema: {type: string, minLength: 1}}
@@ -974,6 +1111,38 @@ components:
     SliNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: sli}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Sli"}}}
     SloNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: slo}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Slo"}}}
     EvidenceNode: {type: object, additionalProperties: false, required: [kind, id, name, body], properties: {kind: {type: string, const: evidence}, id: {type: string}, name: {type: string}, body: {$ref: "#/components/schemas/Evidence"}}}
+    ComponentList: {type: object, additionalProperties: false, required: [components], properties: {components: {type: array, items: {$ref: "#/components/schemas/ComponentNode"}}}}
+    ComponentDetail:
+      type: object
+      additionalProperties: false
+      required: [component, calls, rules, evidence]
+      properties:
+        component: {$ref: "#/components/schemas/ComponentNode"}
+        calls: {type: array, description: "Outbound calls from the component, with timeout_ms and retries.", items: {$ref: "#/components/schemas/CallsEdge"}}
+        rules: {type: array, items: {$ref: "#/components/schemas/RuleNode"}}
+        evidence: {type: array, description: Evidence nodes the returned facts cite., items: {$ref: "#/components/schemas/EvidenceNode"}}
+    RuleEdit:
+      type: object
+      additionalProperties: false
+      required: [editor_name, kind, statement]
+      properties:
+        editor_name: {type: string, minLength: 1}
+        kind: {$ref: "#/components/schemas/RuleKind"}
+        statement: {type: string, minLength: 1, maxLength: 2000}
+    RuleEdited:
+      type: object
+      additionalProperties: false
+      required: [rule, unverified_reason]
+      properties:
+        rule: {$ref: "#/components/schemas/RuleNode"}
+        unverified_reason: {type: [string, "null"], description: "Null if the validator verified the edited rule; otherwise why it is still proposed."}
+    RuleRejection:
+      type: object
+      additionalProperties: false
+      required: [editor_name]
+      properties:
+        editor_name: {type: string, minLength: 1}
+        reason: {type: [string, "null"]}
     FactNode:
       oneOf:
         - {$ref: "#/components/schemas/JourneyNode"}

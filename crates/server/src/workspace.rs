@@ -70,6 +70,12 @@ pub trait Workspace: Send + Sync {
 
     /// The project's conflicts that nobody has resolved yet.
     fn project_conflicts(&self, project_id: &str) -> Result<Vec<ConflictRow>, WorkspaceError>;
+
+    /// The local git checkout the project's code facts cite, if one has been registered. Edits to
+    /// rules are checked against it (R2); without it they stay `proposed`.
+    fn project_repo(&self, _project_id: &str) -> Result<Option<PathBuf>, WorkspaceError> {
+        Ok(None)
+    }
 }
 
 /// A workspace with no projects: every project id is unknown.
@@ -98,6 +104,7 @@ pub struct FsWorkspace {
     db_path: PathBuf,
     lookup: Mutex<Connection>,
     gates: Mutex<HashMap<String, Arc<Gate>>>,
+    repos: Mutex<HashMap<String, PathBuf>>,
 }
 
 fn is_safe_id(id: &str) -> bool {
@@ -125,7 +132,19 @@ impl FsWorkspace {
             db_path,
             lookup: Mutex::new(lookup),
             gates: Mutex::new(HashMap::new()),
+            repos: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Register the git checkout a project's code facts cite, so edits to rules can be verified
+    /// against it. Nothing calls this from `main` yet: there is no project-setup flow (a later
+    /// story); tests call it directly.
+    pub fn set_repo(&self, project_id: &str, repo: PathBuf) -> Result<(), WorkspaceError> {
+        if !is_safe_id(project_id) || !self.project_exists(project_id)? {
+            return Err(WorkspaceError::NoSuchProject(project_id.to_owned()));
+        }
+        Self::lock(&self.repos)?.insert(project_id.to_owned(), repo);
+        Ok(())
     }
 
     pub fn db_path(&self) -> &Path {
@@ -235,6 +254,13 @@ impl Workspace for FsWorkspace {
             .engine()
             .graph()
             .clone())
+    }
+
+    fn project_repo(&self, project_id: &str) -> Result<Option<PathBuf>, WorkspaceError> {
+        if !is_safe_id(project_id) || !self.project_exists(project_id)? {
+            return Err(WorkspaceError::NoSuchProject(project_id.to_owned()));
+        }
+        Ok(Self::lock(&self.repos)?.get(project_id).cloned())
     }
 
     fn project_conflicts(&self, project_id: &str) -> Result<Vec<ConflictRow>, WorkspaceError> {

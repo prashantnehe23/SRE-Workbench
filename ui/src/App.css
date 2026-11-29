@@ -65,3 +65,11 @@ main { flex: 1; padding: 1.25rem 1.5rem; }
 .fact-list button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 .tag { margin-left: 0.4rem; padding: 0 0.4rem; border: 1px solid var(--line); border-radius: 4px; font-size: 0.8rem; color: var(--muted); }
 .tag-conflict { border-color: #d9822b; color: var(--warn-fg); background: var(--warn-bg); }
+.rules { list-style: none; padding: 0; }
+.rule { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+.rule[data-status="proposed"] { border-left: 4px solid #d9822b; padding-left: 0.6rem; }
+.rule form label { display: block; margin: 0.4rem 0; }
+.rule form textarea, .rule form input { display: block; width: 100%; font: inherit; }
+.evidence-link { color: var(--accent); font-family: ui-monospace, monospace; }
+.tag[data-status="verified"], .tag[data-status="approved"] { border-color: var(--accent); }
+.tag[data-status="proposed"] { border-color: #d9822b; color: var(--warn-fg); background: var(--warn-bg); }

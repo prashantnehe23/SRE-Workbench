@@ -34,20 +34,24 @@ export function errorExample(): Json {
 export interface MockApi {
   /** Every request made, as `METHOD /path`. */
   calls: string[];
+  /** The JSON body of each request that had one, keyed like `calls`, in order. */
+  bodies: { call: string; body: unknown }[];
 }
 
-type Handler = (url: URL) => { status: number; body: unknown } | undefined;
+type Handler = (url: URL, method: string) => { status: number; body: unknown } | undefined;
 
 /** Replace `fetch` with a stub that answers from `handler`; unknown requests are a test failure. */
 export function mockApi(handler: Handler): MockApi {
-  const api: MockApi = { calls: [] };
+  const api: MockApi = { calls: [], bodies: [] };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: Request | string) => {
       const request = typeof input === "string" ? new Request(input) : input;
       const url = new URL(request.url);
       api.calls.push(`${request.method} ${url.pathname}`);
-      const answer = handler(url);
+      const text = await request.clone().text();
+      if (text) api.bodies.push({ call: `${request.method} ${url.pathname}`, body: JSON.parse(text) as unknown });
+      const answer = handler(url, request.method);
       if (!answer) throw new Error(`unexpected request ${request.method} ${url.pathname}`);
       return new Response(JSON.stringify(answer.body), {
         status: answer.status,

@@ -2,6 +2,7 @@
 //!
 //! R19: the server only binds to loopback. [`bind`] refuses any other address.
 
+mod components;
 mod error;
 mod guard;
 pub mod logging;
@@ -131,6 +132,11 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
             "approveStage" => router.on(method, stages::approve),
             "rejectStage" => router.on(method, stages::reject),
             "getTopology" => router.on(method, topology::get),
+            "listComponents" => router.on(method, components::list),
+            "getEvidence" => router.on(method, components::evidence),
+            "getComponent" => router.on(method, components::get),
+            "updateRule" => router.on(method, components::update_rule),
+            "rejectRule" => router.on(method, components::reject_rule),
             _ => router.on(method, move || async move {
                 ApiError::not_implemented(operation_id).into_response()
             }),

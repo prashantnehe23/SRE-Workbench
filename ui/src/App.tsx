@@ -4,6 +4,7 @@ import type { Project, StageState } from "./api/types";
 import { type Load, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
+import { ComponentsView } from "./components/ComponentsView";
 import { TopologyView } from "./topology/TopologyView";
 
 /** Always rendered (R8). `undefined` means the UI does not know, which it must not present as
@@ -132,6 +133,14 @@ export default function App() {
         <main>
           {route.stage === "topology" && route.projectId ? (
             <TopologyView api={api} projectId={route.projectId} />
+          ) : route.stage === "code" && route.projectId ? (
+            <ComponentsView
+              api={api}
+              projectId={route.projectId}
+              selected={route.component ?? null}
+              onSelect={(component) => navigate({ ...route, component })}
+              canEdit={stages.state === "ready" && stages.value.find((s) => s.stage === "code")?.status === "awaiting_approval"}
+            />
           ) : route.stage ? (
             <>
               <h2>{STAGE_LABELS[route.stage]}</h2>

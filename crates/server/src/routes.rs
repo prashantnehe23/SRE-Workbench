@@ -64,6 +64,26 @@ pub const ROUTES: &[Route] = &[
     ),
     r(
         "GET",
+        "/api/projects/{projectId}/components",
+        "listComponents",
+    ),
+    r(
+        "GET",
+        "/api/projects/{projectId}/components/{componentId}",
+        "getComponent",
+    ),
+    r(
+        "PUT",
+        "/api/projects/{projectId}/rules/{ruleId}",
+        "updateRule",
+    ),
+    r(
+        "POST",
+        "/api/projects/{projectId}/rules/{ruleId}/reject",
+        "rejectRule",
+    ),
+    r(
+        "GET",
         "/api/projects/{projectId}/service-view",
         "getServiceView",
     ),

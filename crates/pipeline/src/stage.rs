@@ -390,6 +390,9 @@ pub struct StageEngine {
     crash: Option<CrashHook>,
     /// When set, `recover` looks only at this project's runs (each project has its own graph).
     project: Option<String>,
+    /// Held while a person's change to a stage's output (an edit or a rejection of one rule) or a
+    /// decision on the stage runs, so a change never races an approval.
+    changes: Mutex<()>,
 }
 
 impl StageEngine {
@@ -399,7 +402,17 @@ impl StageEngine {
             graph,
             crash: None,
             project: None,
+            changes: Mutex::new(()),
         }
+    }
+
+    /// Serialise a change to a stage's output with decisions on it. Hold the guard for the whole
+    /// check-then-write.
+    pub(crate) fn change_guard(&self) -> Result<std::sync::MutexGuard<'_, ()>, StageError> {
+        self.changes.lock().map_err(|_| StageError::Db {
+            context: "lock stage changes".into(),
+            message: "mutex poisoned".into(),
+        })
     }
 
     /// Limit recovery to the runs of one project. All projects share the operational database but
@@ -715,6 +728,63 @@ impl StageEngine {
             message: e.to_string(),
         })?;
         intent.keys()
+    }
+
+    /// Take facts out of a stage that is awaiting approval: they become `rejected` and the stage's
+    /// recorded output no longer lists them, so the stage can still be approved without them. This
+    /// is how a person removes one fact (a rule they know is wrong) without rejecting the stage.
+    pub fn withdraw(&self, run_id: &str, stage: Stage, keys: &[FactKey]) -> Result<(), StageError> {
+        let row = self.row(run_id, stage)?;
+        if row.status != StageStatus::AwaitingApproval {
+            return Err(StageError::NotRunning {
+                stage,
+                status: row.status,
+            });
+        }
+        let Some(text) = row.output_json else {
+            return Ok(());
+        };
+        let mut intent: Intent = serde_json::from_str(&text).map_err(|e| StageError::Db {
+            context: "read write intent".into(),
+            message: e.to_string(),
+        })?;
+        // Rejected first: a crash in between leaves a rejected fact the stage still lists, which
+        // blocks approval visibly, never a live fact the stage forgot.
+        for key in keys {
+            match self.graph.set_status(key, Status::Rejected) {
+                Ok(()) | Err(GraphError::NotFound { .. }) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        intent.nodes.retain(|n| {
+            !keys
+                .iter()
+                .any(|k| matches!(k, FactKey::Node(id) if id.as_str() == n))
+        });
+        intent.edges.retain(|e| {
+            !keys.iter().any(|k| {
+                matches!(k, FactKey::Edge(ek)
+                    if ek.kind.as_str() == e.kind && ek.from.as_str() == e.from && ek.to.as_str() == e.to)
+            })
+        });
+        let text = serde_json::to_string(&intent).map_err(|e| StageError::Db {
+            context: "write intent".into(),
+            message: e.to_string(),
+        })?;
+        let conn = self.conn()?;
+        let changed = conn
+            .execute(
+                "UPDATE stage_runs SET output_json = ?3 WHERE run_id = ?1 AND stage = ?2 AND status = 'awaiting_approval'",
+                params![run_id, stage_str(stage), text],
+            )
+            .map_err(db("record withdrawn facts"))?;
+        if changed != 1 {
+            return Err(StageError::Db {
+                context: "record withdrawn facts".into(),
+                message: "the stage is no longer awaiting approval".into(),
+            });
+        }
+        Ok(())
     }
 
     /// The current status of a fact, or `None` if it does not exist.

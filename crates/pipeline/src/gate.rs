@@ -161,6 +161,7 @@ impl Gate {
             context: "lock the gate".into(),
             message: "mutex poisoned".into(),
         })?;
+        let _no_change_in_flight = self.engine.change_guard()?;
         let name = decision.approver_name.trim();
         if name.is_empty() {
             return Err(GateError::InvalidDecision {

@@ -222,6 +222,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The components the code stage found, with the service each belongs to
+         * @description Components that are not rejected. Each node's `body.envelope` carries its source, confidence and status.
+         */
+        get: operations["listComponents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/components/{componentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                componentId: components["parameters"]["ComponentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A component with its rules, outbound calls (timeout and retries) and the evidence they cite
+         * @description Rules and calls that are not rejected, including `proposed` ones: a rule whose citation did not
+         *     verify is shown with that status, not hidden. 404 `not_found` if the component does not exist.
+         */
+        get: operations["getComponent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit a rule's wording and kind; the edit is a `human` fact that goes through the validator (R2)
+         * @description Only while the code stage is awaiting approval (409 `conflict` otherwise). The rule keeps the
+         *     evidence it cited. The validator checks that evidence: if it holds the rule becomes `verified`,
+         *     else it stays `proposed` and `unverified_reason` says why (also when the project has no
+         *     repository registered). The edit is audited. 400 `invalid_request` for an empty or over-long
+         *     statement or an unnamed editor; 404 if the rule does not exist or was rejected.
+         */
+        put: operations["updateRule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/rules/{ruleId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a rule; it leaves the stage's output and the stage can still be approved without it
+         * @description Same conditions and errors as `updateRule`. Audited.
+         */
+        post: operations["rejectRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{projectId}/service-view": {
         parameters: {
             query?: never;
@@ -528,9 +624,10 @@ export interface paths {
         };
         /**
          * Resolve an evidence node to the source it points at
-         * @description `excerpt` is the cited code lines, or a summary of the cited span, so the UI can show what a
-         *     fact rests on. It is null when the source is not available, for example a document that is
-         *     not stored.
+         * @description `excerpt` is the cited code lines (numbered, as `N: text`), or a summary of the cited span, so
+         *     the UI can show what a fact rests on. It is null when the source is not available: a document
+         *     that is not stored, or code evidence in a project with no repository registered.
+         *     404 `not_found` if the evidence does not exist.
          */
         get: operations["getEvidence"];
         put?: never;
@@ -737,6 +834,31 @@ export interface components {
             id: string;
             name: string;
             body: components["schemas"]["Evidence"];
+        };
+        ComponentList: {
+            components: components["schemas"]["ComponentNode"][];
+        };
+        ComponentDetail: {
+            component: components["schemas"]["ComponentNode"];
+            /** @description Outbound calls from the component, with timeout_ms and retries. */
+            calls: components["schemas"]["CallsEdge"][];
+            rules: components["schemas"]["RuleNode"][];
+            /** @description Evidence nodes the returned facts cite. */
+            evidence: components["schemas"]["EvidenceNode"][];
+        };
+        RuleEdit: {
+            editor_name: string;
+            kind: components["schemas"]["RuleKind"];
+            statement: string;
+        };
+        RuleEdited: {
+            rule: components["schemas"]["RuleNode"];
+            /** @description Null if the validator verified the edited rule; otherwise why it is still proposed. */
+            unverified_reason: string | null;
+        };
+        RuleRejection: {
+            editor_name: string;
+            reason?: string | null;
         };
         FactNode: components["schemas"]["JourneyNode"] | components["schemas"]["StepNode"] | components["schemas"]["ServiceNode"] | components["schemas"]["ComponentNode"] | components["schemas"]["ExternalDependencyNode"] | components["schemas"]["FailureModeNode"] | components["schemas"]["RuleNode"] | components["schemas"]["SliNode"] | components["schemas"]["SloNode"] | components["schemas"]["EvidenceNode"];
         TraversesEdge: {
@@ -1484,6 +1606,8 @@ export interface components {
         SliId: string;
         SloId: string;
         SimulationId: string;
+        ComponentId: string;
+        RuleId: string;
         ServiceId: string;
         RunId: string;
         EvidenceId: string;
@@ -2132,6 +2256,300 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listComponents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The components. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "components": [
+                     *         {
+                     *           "kind": "component",
+                     *           "id": "component:checkout.call.payment.Charge",
+                     *           "name": "Charge",
+                     *           "body": {
+                     *             "id": "component:checkout.call.payment.Charge",
+                     *             "service_id": "service:checkout",
+                     *             "name": "Charge",
+                     *             "kind": "synchronous_call",
+                     *             "envelope": {
+                     *               "source": "code",
+                     *               "confidence": 0.9,
+                     *               "evidence_ref": "src/checkout/main.go:120-130",
+                     *               "commit": "abc1234",
+                     *               "stage": "code",
+                     *               "status": "verified",
+                     *               "created_at": 1764345600000
+                     *             }
+                     *           }
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ComponentList"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getComponent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                componentId: components["parameters"]["ComponentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The component's detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "component": {
+                     *         "kind": "component",
+                     *         "id": "component:checkout.call.payment.Charge",
+                     *         "name": "Charge",
+                     *         "body": {
+                     *           "id": "component:checkout.call.payment.Charge",
+                     *           "service_id": "service:checkout",
+                     *           "name": "Charge",
+                     *           "kind": "synchronous_call",
+                     *           "envelope": {
+                     *             "source": "code",
+                     *             "confidence": 0.9,
+                     *             "evidence_ref": "src/checkout/main.go:120-130",
+                     *             "commit": "abc1234",
+                     *             "stage": "code",
+                     *             "status": "verified",
+                     *             "created_at": 1764345600000
+                     *           }
+                     *         }
+                     *       },
+                     *       "calls": [
+                     *         {
+                     *           "kind": "CALLS",
+                     *           "id": "CALLS|component:checkout.call.payment.Charge|service:payment",
+                     *           "from": "component:checkout.call.payment.Charge",
+                     *           "to": "service:payment",
+                     *           "body": {
+                     *             "from": "component:checkout.call.payment.Charge",
+                     *             "to": "service:payment",
+                     *             "protocol": "grpc",
+                     *             "mode": "sync",
+                     *             "timeout_ms": 1000,
+                     *             "retries": 0,
+                     *             "envelope": {
+                     *               "source": "code",
+                     *               "confidence": 0.9,
+                     *               "evidence_ref": "src/checkout/main.go:120-130",
+                     *               "commit": "abc1234",
+                     *               "stage": "code",
+                     *               "status": "verified",
+                     *               "created_at": 1764345600000
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "rules": [
+                     *         {
+                     *           "kind": "rule",
+                     *           "id": "rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *           "name": "On timeout the request is aborted and an error is returned to the user.",
+                     *           "body": {
+                     *             "id": "rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *             "component_id": "component:checkout.call.payment.Charge",
+                     *             "kind": "timeout",
+                     *             "statement": "On timeout the request is aborted and an error is returned to the user.",
+                     *             "envelope": {
+                     *               "source": "llm",
+                     *               "confidence": 0.8,
+                     *               "evidence_ref": "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *               "commit": "dedc0178918e260823323b8d95005a8cb924b007",
+                     *               "stage": "code",
+                     *               "status": "verified",
+                     *               "created_at": 1764345600000
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "evidence": [
+                     *         {
+                     *           "kind": "evidence",
+                     *           "id": "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *           "name": "src/checkout/main.go:520-524",
+                     *           "body": {
+                     *             "id": "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *             "locator": {
+                     *               "type": "code",
+                     *               "file": "src/checkout/main.go",
+                     *               "line_start": 520,
+                     *               "line_end": 524,
+                     *               "symbol": "Charge"
+                     *             },
+                     *             "envelope": {
+                     *               "source": "llm",
+                     *               "confidence": 0.8,
+                     *               "evidence_ref": "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *               "commit": "dedc0178918e260823323b8d95005a8cb924b007",
+                     *               "stage": "code",
+                     *               "status": "verified",
+                     *               "created_at": 1764345600000
+                     *             }
+                     *           }
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ComponentDetail"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "editor_name": "Alex Rivera",
+                 *       "kind": "timeout",
+                 *       "statement": "On timeout the request is aborted and the shopper sees an error."
+                 *     }
+                 */
+                "application/json": components["schemas"]["RuleEdit"];
+            };
+        };
+        responses: {
+            /** @description The rule as stored after the edit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "rule": {
+                     *         "kind": "rule",
+                     *         "id": "rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *         "name": "On timeout the request is aborted and an error is returned to the user.",
+                     *         "body": {
+                     *           "id": "rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *           "component_id": "component:checkout.call.payment.Charge",
+                     *           "kind": "timeout",
+                     *           "statement": "On timeout the request is aborted and an error is returned to the user.",
+                     *           "envelope": {
+                     *             "source": "llm",
+                     *             "confidence": 0.8,
+                     *             "evidence_ref": "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *             "commit": "dedc0178918e260823323b8d95005a8cb924b007",
+                     *             "stage": "code",
+                     *             "status": "verified",
+                     *             "created_at": 1764345600000
+                     *           }
+                     *         }
+                     *       },
+                     *       "unverified_reason": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RuleEdited"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    rejectRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "editor_name": "Alex Rivera",
+                 *       "reason": "The code does not do this."
+                 *     }
+                 */
+                "application/json": components["schemas"]["RuleRejection"];
+            };
+        };
+        responses: {
+            /** @description The rule, now rejected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "kind": "rule",
+                     *       "id": "rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *       "name": "On timeout the request is aborted and an error is returned to the user.",
+                     *       "body": {
+                     *         "id": "rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *         "component_id": "component:checkout.call.payment.Charge",
+                     *         "kind": "timeout",
+                     *         "statement": "On timeout the request is aborted and an error is returned to the user.",
+                     *         "envelope": {
+                     *           "source": "llm",
+                     *           "confidence": 0.8,
+                     *           "evidence_ref": "evidence:rule:llm:checkout.call.payment.Charge.1a2b3c4d",
+                     *           "commit": "dedc0178918e260823323b8d95005a8cb924b007",
+                     *           "stage": "code",
+                     *           "status": "rejected",
+                     *           "created_at": 1764345600000
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RuleNode"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     getServiceView: {
         parameters: {
             query?: never;
@@ -2723,6 +3141,7 @@ export interface operations {
                     "application/json": components["schemas"]["EvidenceTrail"];
                 };
             };
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

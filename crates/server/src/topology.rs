@@ -42,7 +42,7 @@ fn workspace_error(e: WorkspaceError) -> Box<ApiError> {
 }
 
 /// A name for an evidence node, in the style of the contract's example.
-fn evidence_name(body: &Value, id: &str) -> String {
+pub(crate) fn evidence_name(body: &Value, id: &str) -> String {
     let locator = &body["locator"];
     let text = |k: &str| locator[k].as_str().unwrap_or("").to_owned();
     let short = |s: String| s.chars().take(8).collect::<String>();

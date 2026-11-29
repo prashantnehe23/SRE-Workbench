@@ -88,6 +88,8 @@ fn sample(name: &str) -> &'static str {
         "serviceId" => "svc1",
         "runId" => "run1",
         "evidenceId" => "ev1",
+        "componentId" => "component1",
+        "ruleId" => "rule1",
         other => panic!("no sample value for path parameter `{other}`"),
     }
 }
