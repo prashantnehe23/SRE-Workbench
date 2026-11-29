@@ -17,3 +17,9 @@ REGENERATE_LLM_FIXTURES=1 cargo test -p pipeline --test enrich   # rewrite the a
 A request's hash covers the prompt, so changing a skill file, the context builder or the fixture
 repository's commit changes the hash and the recordings must be regenerated.
 Recordings hold redacted text only.
+
+**The response for the journey stage (S1.1) is authored too.** `AuthoredModel` in
+`crates/pipeline/tests/journey.rs` writes the answer for the description "shopper pays for the cart
+at checkout" (steps: review cart, place order, payment, confirmation). A test that finds those
+steps in it shows the pipeline handles a good answer, not that a model would produce one. Rewrite it
+with `REGENERATE_LLM_FIXTURES=1 cargo test -p pipeline --test journey`.

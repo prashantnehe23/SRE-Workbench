@@ -282,6 +282,7 @@ fn an_edited_step_becomes_human_and_is_audited_and_the_others_stay_the_models() 
             description: "The card is charged by the payment service.".into(),
         },
         "Alex Rivera",
+        &Redactor::standard(),
         NOW + 5,
     )
     .unwrap();
@@ -329,6 +330,7 @@ fn an_edited_step_becomes_human_and_is_audited_and_the_others_stay_the_models() 
                 description: d.into(),
             },
             who,
+            &Redactor::standard(),
             NOW,
         )
         .is_err()
@@ -347,7 +349,8 @@ fn an_edited_step_becomes_human_and_is_audited_and_the_others_stay_the_models() 
                 description: "x".into()
             },
             "A",
-            NOW
+            &Redactor::standard(),
+            NOW,
         )
         .is_err()
     );
@@ -368,6 +371,7 @@ fn a_stage_that_is_not_awaiting_approval_cannot_have_its_steps_edited() {
             description: "x".into(),
         },
         "A",
+        &Redactor::standard(),
         NOW,
     )
     .unwrap_err();

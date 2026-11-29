@@ -326,17 +326,18 @@ pub struct StepEdit {
 
 /// Rewrite a step as the person's: `source = human`, confidence 1.0, the same position and
 /// evidence, still `proposed` (a person's wording is not verified, R2). Only while the journey
-/// stage is awaiting approval, and audited before the change.
+/// stage is awaiting approval, and audited before the change. `redactor` should be built from
+/// `ProviderKeys::redactor()` (R12): what the editor typed is stored and audited.
 pub fn edit_step(
     engine: &StageEngine,
     run_id: &str,
     step: &Id,
     edit: &StepEdit,
     editor: &str,
+    redactor: &Redactor,
     now: i64,
 ) -> Result<NodeRecord, JourneyError> {
-    let redactor = Redactor::standard();
-    let editor = clean(&redactor, editor, MAX_NAME);
+    let editor = clean(redactor, editor, MAX_NAME);
     if editor.is_empty() {
         return Err(JourneyError::Invalid(format!(
             "the editor must be named, in at most {MAX_NAME} characters"
@@ -372,8 +373,8 @@ pub fn edit_step(
         return Err(JourneyError::NotFound(step.as_str().to_owned()));
     }
     let edited = Step {
-        name: clean(&redactor, &edit.name, MAX_STEP_NAME),
-        description: clean(&redactor, &edit.description, MAX_STEP_TEXT),
+        name: clean(redactor, &edit.name, MAX_STEP_NAME),
+        description: clean(redactor, &edit.description, MAX_STEP_TEXT),
         envelope: envelope(
             Source::Human,
             1.0,
