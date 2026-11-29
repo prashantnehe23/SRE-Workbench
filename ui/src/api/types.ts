@@ -19,3 +19,6 @@ export type JourneyView = Schemas["JourneyView"];
 export type JourneyDescription = Schemas["JourneyDescription"];
 export type JourneyKind = Schemas["JourneyKind"];
 export type JourneyStep = Schemas["Step"];
+export type ServiceViewData = Schemas["ServiceView"];
+export type ServiceCriticality = Schemas["ServiceCriticality"];
+export type CriticalityLabel = Schemas["CriticalityLabel"];

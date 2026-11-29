@@ -1368,8 +1368,8 @@ components:
       properties:
         service: {$ref: "#/components/schemas/ServiceNode"}
         score: {type: number, minimum: 0, maximum: 1, description: The criticality score, computed from the four inputs. It is arithmetic, not a machine-learning output (R20), and an override never changes it.}
-        label: {$ref: "#/components/schemas/CriticalityLabel", description: The label that applies: the person's if they overrode it, else `computed_label`.}
-        computed_label: {$ref: "#/components/schemas/CriticalityLabel", description: What the score says (critical at 0.7 or above).}
+        label: {$ref: "#/components/schemas/CriticalityLabel", description: "The label that applies: the person's if they overrode it, else `computed_label`."}
+        computed_label: {$ref: "#/components/schemas/CriticalityLabel", description: "What the score says (critical at 0.7 or above)."}
         overridden: {type: boolean}
         label_override: {anyOf: [{$ref: "#/components/schemas/Override"}, {type: "null"}], description: "The person's decision with its reason, source `human`; `proposed` until the stage is approved."}
         traces: {type: integer, minimum: 0, description: Journey traces that pass through the service.}

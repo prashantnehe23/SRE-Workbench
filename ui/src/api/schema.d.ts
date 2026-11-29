@@ -140,7 +140,7 @@ export interface paths {
         put?: never;
         /**
          * Start (or resume) a stage
-         * @description Returns 409 `stage_blocked` if the previous stage is not approved (R4). Running a stage over HTTP is not built yet: a stage that is allowed to start still answers 501 `not_implemented`. 409
+         * @description Returns 409 `stage_blocked` if the previous stage is not approved (R4). Only the service view stage runs over HTTP so far (202, then it awaits approval); another stage that is allowed to start answers 501 `not_implemented`. 409
          *     `illegal_transition` if the stage cannot start from its current state. A stage that stopped
          *     at its cost cap resumes after the cap is raised (see `updateRun`). The optional body carries
          *     the inputs a stage needs, such as the repository path for the code stage. Calling start
@@ -371,7 +371,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Override a service's critical or not-critical label, with a reason */
+        /**
+         * Override a service's critical or not-critical label, with a reason
+         * @description Only while the service view stage is awaiting approval (run it with `startStage`); otherwise 409. The override is a `human` fact, audited; the score does not change. `serviceId` is the service name (`payment`) or its id (`service:payment`).
+         */
         put: operations["overrideServiceLabel"];
         post?: never;
         delete?: never;
@@ -1047,32 +1050,55 @@ export interface components {
             edges: components["schemas"]["FactEdge"][];
             conflicts: components["schemas"]["Conflict"][];
         };
+        CriticalityInput: {
+            value: number;
+            /** @description What the value rests on */
+            basis: string;
+            /** @description Ids of the evidence nodes behind it. */
+            evidence: string[];
+        };
+        /** @description The four inputs of the criticality score (weights are configuration, `config/criticality.json`). */
         CriticalityInputs: {
-            trace_share: number;
-            synchronous: boolean;
-            /** @description 1 no fallback, 0.5 unknown, 0 fallback present. */
-            failure_propagates: number;
-            no_alternative_path: boolean;
+            share: components["schemas"]["CriticalityInput"];
+            synchronous: components["schemas"]["CriticalityInput"];
+            /** @description 1 an error from it reaches the caller's caller, 0.5 unknown, 0 absorbed. */
+            failure_propagates: components["schemas"]["CriticalityInput"];
+            no_alternative_path: components["schemas"]["CriticalityInput"];
         };
         ServiceCriticality: {
             service: components["schemas"]["ServiceNode"];
-            /** @description The criticality score (not a machine-learning output; R20). */
+            /** @description The criticality score */
             score: number;
-            /** @enum {string} */
-            label: "critical" | "not_critical";
+            /** @description The label that applies: the person's if they overrode it, else `computed_label`. */
+            label: components["schemas"]["CriticalityLabel"];
+            /** @description What the score says (critical at 0.7 or above). */
+            computed_label: components["schemas"]["CriticalityLabel"];
             overridden: boolean;
+            /** @description The person's decision with its reason, source `human`; `proposed` until the stage is approved. */
+            label_override: components["schemas"]["Override"] | null;
+            /** @description Journey traces that pass through the service. */
+            traces: number;
             inputs: components["schemas"]["CriticalityInputs"];
+            /** @description Every evidence id behind the four inputs. */
             evidence: string[];
         };
         ServiceView: {
             journey_id: string;
+            entry_point: string;
+            /** @description Journey traces (those that pass the entry point). */
+            traces: number;
             steps: components["schemas"]["Step"][];
+            /** @description Highest score first. */
             services: components["schemas"]["ServiceCriticality"][];
+            /** @description The graph's own CALLS edges between those services. */
             edges: components["schemas"]["FactEdge"][];
+            /** @description Services the journey reaches that configuration leaves out (`config/journey-scope.json`). */
+            excluded: string[];
+            /** @description Services the traces reach with no verified or approved service fact; shown here so they are not silently missing (R4). */
+            unreadable_services: string[];
         };
         ServiceOverride: {
-            /** @enum {string} */
-            label: "critical" | "not_critical";
+            label: components["schemas"]["CriticalityLabel"];
             reason: string;
             actor: string;
         };
@@ -1370,6 +1396,11 @@ export interface components {
         /** @description The value a field is compared with: one scalar, or a list for `in` and `not_in`. */
         ConditionValue: components["schemas"]["Scalar"] | components["schemas"]["Scalar"][];
         Confidence: number;
+        /**
+         * @description The label of a service on a journey: whether its failure hurts the journey enough to analyse.
+         * @enum {string}
+         */
+        CriticalityLabel: "critical" | "not_critical";
         /** @description SLI DETECTS FailureMode. */
         Detects: {
             envelope: components["schemas"]["FactEnvelope"];
@@ -1479,6 +1510,21 @@ export interface components {
             envelope: components["schemas"]["FactEnvelope"];
             from: components["schemas"]["Id"];
             to: components["schemas"]["Id"];
+        };
+        /**
+         * @description A person's decision that a service is, or is not, critical, whatever its criticality score says
+         *     (S5.3). One per service: its id is built from the service's id, so deciding again replaces it.
+         *     Always `source = human`; the score it overrides is never changed.
+         */
+        Override: {
+            /** @description Who decided, as the person typed it (there is no authentication in the demo build). */
+            actor: string;
+            envelope: components["schemas"]["FactEnvelope"];
+            id: components["schemas"]["Id"];
+            label: components["schemas"]["CriticalityLabel"];
+            /** @description Why, in the person's words. Required: an override with no reason is not accepted. */
+            reason: string;
+            service_id: components["schemas"]["Id"];
         };
         /**
          * @description A behaviour of a component that matters when something fails: "an error from the charge call is
@@ -2653,6 +2699,8 @@ export interface operations {
                     /**
                      * @example {
                      *       "journey_id": "journey:checkout",
+                     *       "entry_point": "frontend POST /api/checkout",
+                     *       "traces": 433,
                      *       "steps": [
                      *         {
                      *           "id": "step:payment",
@@ -2691,29 +2739,61 @@ export interface operations {
                      *               }
                      *             }
                      *           },
-                     *           "score": 0.9,
+                     *           "score": 1,
                      *           "label": "critical",
+                     *           "computed_label": "critical",
                      *           "overridden": false,
+                     *           "label_override": null,
+                     *           "traces": 433,
                      *           "inputs": {
-                     *             "trace_share": 1,
-                     *             "synchronous": true,
-                     *             "failure_propagates": 1,
-                     *             "no_alternative_path": true
+                     *             "share": {
+                     *               "value": 1,
+                     *               "basis": "433 of 433 journey traces pass through it",
+                     *               "evidence": [
+                     *                 "evidence:trace:service:payment:abc:def"
+                     *               ]
+                     *             },
+                     *             "synchronous": {
+                     *               "value": 1,
+                     *               "basis": "433 of 433 journey traces pass through it",
+                     *               "evidence": [
+                     *                 "evidence:trace:service:payment:abc:def"
+                     *               ]
+                     *             },
+                     *             "failure_propagates": {
+                     *               "value": 1,
+                     *               "basis": "433 of 433 journey traces pass through it",
+                     *               "evidence": [
+                     *                 "evidence:trace:service:payment:abc:def"
+                     *               ]
+                     *             },
+                     *             "no_alternative_path": {
+                     *               "value": 1,
+                     *               "basis": "433 of 433 journey traces pass through it",
+                     *               "evidence": [
+                     *                 "evidence:trace:service:payment:abc:def"
+                     *               ]
+                     *             }
                      *           },
                      *           "evidence": [
-                     *             "trace:abc/span:def"
+                     *             "evidence:trace:service:payment:abc:def"
                      *           ]
                      *         }
                      *       ],
                      *       "edges": [
                      *         {
-                     *           "kind": "TRAVERSES",
-                     *           "id": "TRAVERSES|step:payment|service:payment",
-                     *           "from": "step:payment",
+                     *           "kind": "CALLS",
+                     *           "id": "CALLS|service:checkout|service:payment",
+                     *           "from": "service:checkout",
                      *           "to": "service:payment",
                      *           "body": {
-                     *             "from": "step:payment",
+                     *             "from": "service:checkout",
                      *             "to": "service:payment",
+                     *             "protocol": "grpc",
+                     *             "mode": "sync",
+                     *             "call_count": 433,
+                     *             "timeout_ms": null,
+                     *             "retries": null,
                      *             "envelope": {
                      *               "source": "code",
                      *               "confidence": 0.9,
@@ -2725,7 +2805,11 @@ export interface operations {
                      *             }
                      *           }
                      *         }
-                     *       ]
+                     *       ],
+                     *       "excluded": [
+                     *         "flagd"
+                     *       ],
+                     *       "unreadable_services": []
                      *     }
                      */
                     "application/json": components["schemas"]["ServiceView"];
@@ -2783,17 +2867,44 @@ export interface operations {
                      *           }
                      *         }
                      *       },
-                     *       "score": 0.9,
+                     *       "score": 1,
                      *       "label": "critical",
+                     *       "computed_label": "critical",
                      *       "overridden": false,
+                     *       "label_override": null,
+                     *       "traces": 433,
                      *       "inputs": {
-                     *         "trace_share": 1,
-                     *         "synchronous": true,
-                     *         "failure_propagates": 1,
-                     *         "no_alternative_path": true
+                     *         "share": {
+                     *           "value": 1,
+                     *           "basis": "433 of 433 journey traces pass through it",
+                     *           "evidence": [
+                     *             "evidence:trace:service:payment:abc:def"
+                     *           ]
+                     *         },
+                     *         "synchronous": {
+                     *           "value": 1,
+                     *           "basis": "433 of 433 journey traces pass through it",
+                     *           "evidence": [
+                     *             "evidence:trace:service:payment:abc:def"
+                     *           ]
+                     *         },
+                     *         "failure_propagates": {
+                     *           "value": 1,
+                     *           "basis": "433 of 433 journey traces pass through it",
+                     *           "evidence": [
+                     *             "evidence:trace:service:payment:abc:def"
+                     *           ]
+                     *         },
+                     *         "no_alternative_path": {
+                     *           "value": 1,
+                     *           "basis": "433 of 433 journey traces pass through it",
+                     *           "evidence": [
+                     *             "evidence:trace:service:payment:abc:def"
+                     *           ]
+                     *         }
                      *       },
                      *       "evidence": [
-                     *         "trace:abc/span:def"
+                     *         "evidence:trace:service:payment:abc:def"
                      *       ]
                      *     }
                      */
@@ -3732,6 +3843,8 @@ export interface operations {
                      *       },
                      *       "service_view": {
                      *         "journey_id": "journey:checkout",
+                     *         "entry_point": "frontend POST /api/checkout",
+                     *         "traces": 433,
                      *         "steps": [
                      *           {
                      *             "id": "step:payment",
@@ -3770,29 +3883,61 @@ export interface operations {
                      *                 }
                      *               }
                      *             },
-                     *             "score": 0.9,
+                     *             "score": 1,
                      *             "label": "critical",
+                     *             "computed_label": "critical",
                      *             "overridden": false,
+                     *             "label_override": null,
+                     *             "traces": 433,
                      *             "inputs": {
-                     *               "trace_share": 1,
-                     *               "synchronous": true,
-                     *               "failure_propagates": 1,
-                     *               "no_alternative_path": true
+                     *               "share": {
+                     *                 "value": 1,
+                     *                 "basis": "433 of 433 journey traces pass through it",
+                     *                 "evidence": [
+                     *                   "evidence:trace:service:payment:abc:def"
+                     *                 ]
+                     *               },
+                     *               "synchronous": {
+                     *                 "value": 1,
+                     *                 "basis": "433 of 433 journey traces pass through it",
+                     *                 "evidence": [
+                     *                   "evidence:trace:service:payment:abc:def"
+                     *                 ]
+                     *               },
+                     *               "failure_propagates": {
+                     *                 "value": 1,
+                     *                 "basis": "433 of 433 journey traces pass through it",
+                     *                 "evidence": [
+                     *                   "evidence:trace:service:payment:abc:def"
+                     *                 ]
+                     *               },
+                     *               "no_alternative_path": {
+                     *                 "value": 1,
+                     *                 "basis": "433 of 433 journey traces pass through it",
+                     *                 "evidence": [
+                     *                   "evidence:trace:service:payment:abc:def"
+                     *                 ]
+                     *               }
                      *             },
                      *             "evidence": [
-                     *               "trace:abc/span:def"
+                     *               "evidence:trace:service:payment:abc:def"
                      *             ]
                      *           }
                      *         ],
                      *         "edges": [
                      *           {
-                     *             "kind": "TRAVERSES",
-                     *             "id": "TRAVERSES|step:payment|service:payment",
-                     *             "from": "step:payment",
+                     *             "kind": "CALLS",
+                     *             "id": "CALLS|service:checkout|service:payment",
+                     *             "from": "service:checkout",
                      *             "to": "service:payment",
                      *             "body": {
-                     *               "from": "step:payment",
+                     *               "from": "service:checkout",
                      *               "to": "service:payment",
+                     *               "protocol": "grpc",
+                     *               "mode": "sync",
+                     *               "call_count": 433,
+                     *               "timeout_ms": null,
+                     *               "retries": null,
                      *               "envelope": {
                      *                 "source": "code",
                      *                 "confidence": 0.9,
@@ -3804,7 +3949,11 @@ export interface operations {
                      *               }
                      *             }
                      *           }
-                     *         ]
+                     *         ],
+                     *         "excluded": [
+                     *           "flagd"
+                     *         ],
+                     *         "unreadable_services": []
                      *       },
                      *       "markers": [
                      *         {
