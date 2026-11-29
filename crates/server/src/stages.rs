@@ -134,6 +134,9 @@ pub async fn start(
         if stage == sre_core::Stage::Fmea {
             return start_fmea(workspace.as_ref(), &project_id, &gate, &run_id, now);
         }
+        if stage == sre_core::Stage::Sli {
+            return start_sli(workspace.as_ref(), &project_id, &gate, &run_id, now);
+        }
         Err(Box::new(ApiError::not_implemented("startStage")))
     };
     match tokio::task::spawn_blocking(work).await {
@@ -143,16 +146,23 @@ pub async fn start(
     }
 }
 
-/// Run the FMEA stage: it asks the model, so it needs one (503 otherwise). Without a registered
-/// repository nothing it cites can be checked, so its failure modes stay `proposed`.
-fn start_fmea(
+/// What a stage that asks the model needs: the model, the journey, the commit the code facts cite and
+/// where the cited code can be read. Without a model that is 503, so the message says what to set.
+struct ModelInputs {
+    models: std::sync::Arc<dyn crate::models::Models>,
+    model: crate::models::StageModel,
+    journey: sre_core::Id,
+    commit: String,
+    git: Option<pipeline::validator::GitSource>,
+}
+
+fn model_inputs(
     workspace: &dyn Workspace,
     project_id: &str,
     gate: &pipeline::gate::Gate,
     run_id: &str,
-    now: i64,
-) -> Result<Value, Box<ApiError>> {
-    use pipeline::fmea::{FmeaConfig, FmeaRun, run_fmea_stage};
+    stage: sre_core::Stage,
+) -> Result<ModelInputs, Box<ApiError>> {
     let not_configured = |m: String| {
         Box::new(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -169,7 +179,7 @@ fn start_fmea(
     })?;
     let engine = gate.engine_arc();
     let model = models
-        .for_stage(engine, run_id, sre_core::Stage::Fmea)
+        .for_stage(engine, run_id, stage)
         .map_err(|e| not_configured(e.to_string()))?;
     let journey = crate::journey::view(engine.graph().as_ref())?
         .and_then(|v| v["journey"]["id"].as_str().map(str::to_owned))
@@ -191,22 +201,43 @@ fn start_fmea(
         .project_repo(project_id)
         .map_err(workspace_error)?
         .map(pipeline::validator::GitSource::new);
+    Ok(ModelInputs {
+        models,
+        model,
+        journey,
+        commit,
+        git,
+    })
+}
+
+/// Run the FMEA stage: it asks the model, so it needs one (503 otherwise). Without a registered
+/// repository nothing it cites can be checked, so its failure modes stay `proposed`.
+fn start_fmea(
+    workspace: &dyn Workspace,
+    project_id: &str,
+    gate: &pipeline::gate::Gate,
+    run_id: &str,
+    now: i64,
+) -> Result<Value, Box<ApiError>> {
+    use pipeline::fmea::{FmeaConfig, FmeaRun, run_fmea_stage};
+    let i = model_inputs(workspace, project_id, gate, run_id, sre_core::Stage::Fmea)?;
+    let engine = gate.engine_arc();
     let no_code = crate::fmea::NoCode;
-    let code: &dyn pipeline::validator::CodeSource = match &git {
+    let code: &dyn pipeline::validator::CodeSource = match &i.git {
         Some(g) => g,
         None => &no_code,
     };
-    let redactor = models.redactor();
+    let redactor = i.models.redactor();
     let tally = llm::structured::ValidityTally::default();
     run_fmea_stage(&FmeaRun {
         engine,
         run_id,
-        journey: &journey,
-        provider: model.provider.as_ref(),
-        model: &model.model,
+        journey: &i.journey,
+        provider: i.model.provider.as_ref(),
+        model: &i.model.model,
         redactor: &redactor,
         code,
-        commit: &commit,
+        commit: &i.commit,
         now,
         budget_tokens: pipeline::context::DEFAULT_BUDGET_TOKENS,
         tally: &tally,
@@ -215,6 +246,44 @@ fn start_fmea(
     .map_err(crate::fmea::failure)?;
     let state = engine
         .status(run_id, sre_core::Stage::Fmea)
+        .map_err(|_| Box::new(ApiError::internal()))?;
+    Ok(state_json(run_id, &state))
+}
+
+/// Run the SLI stage: the same shape as the FMEA stage.
+fn start_sli(
+    workspace: &dyn Workspace,
+    project_id: &str,
+    gate: &pipeline::gate::Gate,
+    run_id: &str,
+    now: i64,
+) -> Result<Value, Box<ApiError>> {
+    use pipeline::sli::{SliRun, run_sli_stage};
+    let i = model_inputs(workspace, project_id, gate, run_id, sre_core::Stage::Sli)?;
+    let engine = gate.engine_arc();
+    let no_code = crate::fmea::NoCode;
+    let code: &dyn pipeline::validator::CodeSource = match &i.git {
+        Some(g) => g,
+        None => &no_code,
+    };
+    let redactor = i.models.redactor();
+    let tally = llm::structured::ValidityTally::default();
+    run_sli_stage(&SliRun {
+        engine,
+        run_id,
+        journey: &i.journey,
+        provider: i.model.provider.as_ref(),
+        model: &i.model.model,
+        redactor: &redactor,
+        code,
+        commit: &i.commit,
+        now,
+        budget_tokens: pipeline::context::DEFAULT_BUDGET_TOKENS,
+        tally: &tally,
+    })
+    .map_err(crate::slis::stage_failure)?;
+    let state = engine
+        .status(run_id, sre_core::Stage::Sli)
         .map_err(|_| Box::new(ApiError::internal()))?;
     Ok(state_json(run_id, &state))
 }

@@ -24,3 +24,5 @@ export type ServiceCriticality = Schemas["ServiceCriticality"];
 export type CriticalityLabel = Schemas["CriticalityLabel"];
 export type Fmea = Schemas["Fmea"];
 export type FmeaRow = Schemas["FmeaRow"];
+export type SliList = Schemas["SliList"];
+export type SliView = Schemas["SliView"];

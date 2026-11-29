@@ -735,3 +735,267 @@ fn an_unusable_answer_fails_the_stage_and_the_cost_cap_says_so() {
         Some("cost_cap")
     );
 }
+
+// ---- S7.4: a person edits or drops an SLI ----
+
+use pipeline::sli::{SliEdit, SliEditError, drop_sli, edit_sli};
+use sre_core::{SliScope, Threshold};
+
+/// A staged SLI stage: two boundary SLIs (availability, latency) and one component SLI.
+fn staged() -> World {
+    let w = world();
+    let m = Model::new(&good_answer());
+    let (t, r) = (ValidityTally::default(), Redactor::standard());
+    run_sli_stage(&run(&w, &m, &t, &r)).unwrap();
+    w
+}
+
+const LAT: &str = "sli:boundary.web.handler.Buy.latency";
+const AVAIL: &str = "sli:boundary.web.handler.Buy.availability";
+const COMP: &str = "sli:component.web.call.api.Handle.availability";
+
+fn empty_edit() -> SliEdit {
+    SliEdit {
+        name: None,
+        scope: None,
+        valid: None,
+        good: None,
+        threshold: None,
+    }
+}
+
+fn do_edit(
+    w: &World,
+    id_: &str,
+    e: SliEdit,
+    actor: &str,
+) -> Result<pipeline::sli::EditedSli, SliEditError> {
+    edit_sli(
+        &w.engine,
+        "run1",
+        &id(id_),
+        &e,
+        actor,
+        &Redactor::standard(),
+        Some(&FakeCode),
+        NOW + 9,
+    )
+}
+
+fn get(w: &World, id_: &str) -> (Sli, Status) {
+    slis(w)
+        .into_iter()
+        .find(|(s, _)| s.id.as_str() == id_)
+        .unwrap()
+}
+
+#[test]
+fn an_edit_makes_the_sli_the_persons_own_and_a_latency_threshold_moves_its_condition() {
+    let w = staged();
+    let mut e = empty_edit();
+    e.name = Some("Buy is quick".into());
+    e.threshold = Some(Some(Threshold {
+        value: 800.0,
+        unit: "ms".into(),
+    }));
+    let out = do_edit(&w, LAT, e, "Alex Rivera").unwrap();
+    let s: Sli = serde_json::from_value(out.node.body.clone()).unwrap();
+    assert_eq!(s.name, "Buy is quick");
+    assert_eq!(s.threshold.as_ref().unwrap().value, 800.0);
+    // The good-event condition follows the threshold, so the SLI stays a ratio against it.
+    sre_core::sli_menu::validate_ratio(&s).unwrap();
+    assert_eq!(s.envelope.source, Source::Human);
+    assert_eq!(s.envelope.confidence.get(), 1.0);
+    // The same evidence still holds, so the validator verifies it again (R2).
+    assert!(out.unverified.is_none(), "{:?}", out.unverified);
+    assert_eq!(get(&w, LAT).1, Status::Verified);
+    let n: i64 = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE actor = 'Alex Rivera' AND action = 'edit_sli' AND object = ?1",
+            [LAT],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    // The others are untouched.
+    assert_eq!(get(&w, AVAIL).0.envelope.source, Source::Llm);
+}
+
+#[test]
+fn an_edit_that_would_not_be_a_ratio_or_would_break_a_limit_is_refused_and_changes_nothing() {
+    let w = staged();
+    let before = get(&w, LAT).0;
+    // Latency without its threshold.
+    let mut e = empty_edit();
+    e.threshold = Some(None);
+    assert!(
+        matches!(do_edit(&w, LAT, e, "A").unwrap_err(), SliEditError::Invalid(m) if m.contains("threshold"))
+    );
+    // A percentile.
+    let mut e = empty_edit();
+    e.good = Some(sre_core::GoodEvents {
+        description: "g".into(),
+        conditions: vec![sre_core::Condition {
+            field: "p95".into(),
+            op: sre_core::Comparison::Lte,
+            value: sre_core::ConditionValue::One(sre_core::Scalar::Number(300.0)),
+        }],
+    });
+    assert!(
+        matches!(do_edit(&w, AVAIL, e, "A").unwrap_err(), SliEditError::Invalid(m) if m.contains("percentile"))
+    );
+    // A blank name, a missing editor, nothing to change.
+    let mut e = empty_edit();
+    e.name = Some("  ".into());
+    assert!(matches!(
+        do_edit(&w, AVAIL, e, "A").unwrap_err(),
+        SliEditError::Invalid(_)
+    ));
+    let mut e = empty_edit();
+    e.name = Some("x".into());
+    assert!(matches!(
+        do_edit(&w, AVAIL, e, " ").unwrap_err(),
+        SliEditError::Invalid(_)
+    ));
+    assert!(matches!(
+        do_edit(&w, AVAIL, empty_edit(), "A").unwrap_err(),
+        SliEditError::Invalid(_)
+    ));
+    // Two boundary SLIs already: a third scope change to boundary is over the limit (R9).
+    let mut e = empty_edit();
+    e.scope = Some(SliScope::Boundary);
+    assert!(
+        matches!(do_edit(&w, COMP, e, "A").unwrap_err(), SliEditError::Invalid(m) if m.contains("at most 2"))
+    );
+    assert!(matches!(
+        do_edit(
+            &w,
+            "sli:nope",
+            {
+                let mut e = empty_edit();
+                e.name = Some("x".into());
+                e
+            },
+            "A"
+        )
+        .unwrap_err(),
+        SliEditError::NotFound(_)
+    ));
+    assert_eq!(get(&w, LAT).0, before);
+}
+
+#[test]
+fn only_while_the_stage_awaits_approval_and_the_actor_is_redacted() {
+    let w = staged();
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let mut e = empty_edit();
+    e.name = Some("Renamed".into());
+    let out = do_edit(&w, AVAIL, e.clone(), &format!("me {key}")).unwrap();
+    assert!(!out.node.body.to_string().contains(key));
+    let leaked: i64 = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE actor LIKE ?1 OR after_json LIKE ?1",
+            [format!("%{key}%")],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+    w.engine.approve("run1", Stage::Sli, NOW + 5).unwrap();
+    assert!(matches!(
+        do_edit(&w, AVAIL, e, "A").unwrap_err(),
+        SliEditError::NotEditable(_)
+    ));
+    assert!(matches!(
+        drop_sli(
+            &w.engine,
+            "run1",
+            &id(COMP),
+            "A",
+            &Redactor::standard(),
+            NOW
+        )
+        .unwrap_err(),
+        SliEditError::NotEditable(_)
+    ));
+}
+
+#[test]
+fn dropping_an_sli_withdraws_it_and_its_links_so_only_what_is_kept_is_approved() {
+    let w = staged();
+    drop_sli(
+        &w.engine,
+        "run1",
+        &id(COMP),
+        "Alex Rivera",
+        &Redactor::standard(),
+        NOW + 9,
+    )
+    .unwrap();
+    assert_eq!(get(&w, COMP).1, Status::Rejected);
+    // Its edges are gone from the live graph: no live DETECTS or MEASURED_AT from it.
+    let live = w
+        .engine
+        .graph()
+        .neighbours(&id(COMP), Direction::Outgoing, None)
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.edge.status != Status::Rejected)
+        .count();
+    assert_eq!(live, 0);
+    let n: i64 = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE actor = 'Alex Rivera' AND action = 'drop_sli' AND object = ?1",
+            [COMP],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    // The stage can still be approved without it, and only the kept SLIs become approved (R4).
+    pipeline::gate::Gate::new(w.engine.clone())
+        .decide(
+            "run1",
+            Stage::Sli,
+            &pipeline::gate::Decision::approve("Sam", pipeline::gate::Role::Sre, None),
+            NOW + 10,
+        )
+        .unwrap();
+    assert_eq!(get(&w, COMP).1, Status::Rejected);
+    assert_eq!(get(&w, AVAIL).1, Status::Approved);
+    assert_eq!(get(&w, LAT).1, Status::Approved);
+    // Dropping what is not there is a not-found.
+    assert!(matches!(
+        drop_sli(
+            &w.engine,
+            "run1",
+            &id("sli:nope"),
+            "A",
+            &Redactor::standard(),
+            NOW
+        )
+        .unwrap_err(),
+        SliEditError::NotEditable(_) | SliEditError::NotFound(_)
+    ));
+}
+
+#[test]
+fn the_last_boundary_sli_cannot_be_dropped() {
+    let w = staged();
+    drop_sli(&w.engine, "run1", &id(LAT), "A", &Redactor::standard(), NOW).unwrap();
+    let e = drop_sli(
+        &w.engine,
+        "run1",
+        &id(AVAIL),
+        "A",
+        &Redactor::standard(),
+        NOW,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(e, SliEditError::Invalid(ref m) if m.contains("boundary")),
+        "{e}"
+    );
+    assert_eq!(get(&w, AVAIL).1, Status::Verified);
+}

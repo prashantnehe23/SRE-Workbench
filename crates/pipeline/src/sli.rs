@@ -568,3 +568,327 @@ pub fn run_sli_stage(cfg: &SliRun<'_>) -> Result<SliReport, SliError> {
         }
     }
 }
+
+// ---- S7.4: a person edits or drops an SLI ----
+
+/// What a person changed about an SLI. A field left `None` is unchanged; `threshold: Some(None)`
+/// removes the threshold.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SliEdit {
+    pub name: Option<String>,
+    pub scope: Option<SliScope>,
+    pub valid: Option<ValidEvents>,
+    pub good: Option<GoodEvents>,
+    pub threshold: Option<Option<Threshold>>,
+}
+
+#[derive(Debug)]
+pub enum SliEditError {
+    /// The edit is not acceptable: no name, no change, not a ratio, over a limit.
+    Invalid(String),
+    /// The SLI stage is not awaiting approval, so its SLIs cannot be changed.
+    NotEditable(StageStatus),
+    NotFound(String),
+    Stage(StageError),
+    Graph(String),
+}
+
+impl fmt::Display for SliEditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(m) | Self::Graph(m) => write!(f, "{m}"),
+            Self::NotEditable(s) => write!(
+                f,
+                "the SLI stage is {}, not awaiting approval, so its SLIs cannot be changed",
+                s.as_str()
+            ),
+            Self::NotFound(id) => write!(f, "SLI `{id}` does not exist"),
+            Self::Stage(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for SliEditError {}
+
+impl From<StageError> for SliEditError {
+    fn from(e: StageError) -> Self {
+        Self::Stage(e)
+    }
+}
+
+/// The result of an edit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditedSli {
+    pub node: NodeRecord,
+    /// `None` if the validator verified it again; otherwise why it is still `proposed`.
+    pub unverified: Option<String>,
+}
+
+fn gerr(e: impl fmt::Display) -> SliEditError {
+    SliEditError::Graph(e.to_string())
+}
+
+/// The SLI to change, the journey's kind, and how many live SLIs there are of each scope other than it.
+struct Context {
+    node: NodeRecord,
+    sli: Sli,
+    kind: JourneyKind,
+    others: (usize, usize),
+}
+
+fn context(engine: &StageEngine, run_id: &str, id: &Id) -> Result<Context, SliEditError> {
+    let status = engine.status(run_id, Stage::Sli)?.status;
+    if status != StageStatus::AwaitingApproval {
+        return Err(SliEditError::NotEditable(status));
+    }
+    let graph = engine.graph();
+    let node = graph
+        .get_node(id)
+        .map_err(gerr)?
+        .filter(|n| n.kind == NodeKind::Sli && n.status != sre_core::Status::Rejected)
+        .ok_or_else(|| SliEditError::NotFound(id.as_str().to_owned()))?;
+    let listed = engine
+        .intent_keys(run_id, Stage::Sli)?
+        .iter()
+        .any(|k| matches!(k, graph::FactKey::Node(n) if n == id));
+    if !listed {
+        return Err(SliEditError::NotFound(id.as_str().to_owned()));
+    }
+    let sli: Sli = serde_json::from_value(node.body.clone())
+        .map_err(|e| SliEditError::Graph(format!("the SLI is unreadable: {e}")))?;
+    let mut others = (0, 0);
+    for st in [
+        sre_core::Status::Proposed,
+        sre_core::Status::Verified,
+        sre_core::Status::Approved,
+    ] {
+        for f in graph.list_by_status(st).map_err(gerr)? {
+            if let StoredFact::Node(n) = f
+                && n.kind == NodeKind::Sli
+                && n.id != *id
+                && let Ok(o) = serde_json::from_value::<Sli>(n.body)
+            {
+                match o.scope {
+                    SliScope::Boundary => others.0 += 1,
+                    SliScope::Component => others.1 += 1,
+                }
+            }
+        }
+    }
+    let kind = readable_facts(graph.as_ref())
+        .map_err(gerr)?
+        .iter()
+        .find_map(|f| match f {
+            StoredFact::Node(n) if n.kind == NodeKind::Journey => {
+                serde_json::from_value::<JourneyKind>(n.body["kind"].clone()).ok()
+            }
+            _ => None,
+        })
+        .ok_or_else(|| SliEditError::Graph("the journey is not readable".into()))?;
+    Ok(Context {
+        node,
+        sli,
+        kind,
+        others,
+    })
+}
+
+fn clean(r: &Redactor, s: &str, max: usize) -> String {
+    r.redact(s.trim()).trim().chars().take(max).collect()
+}
+
+fn audit(
+    engine: &StageEngine,
+    actor: &str,
+    action: &str,
+    object: &str,
+    before: &Value,
+    after: &Value,
+    now: i64,
+) -> Result<(), SliEditError> {
+    let conn = engine.conn()?;
+    conn.execute(
+        "INSERT INTO audit_log (actor, action, object, before_json, after_json, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![actor, action, object, before.to_string(), after.to_string(), now],
+    )
+    .map_err(|e| SliEditError::Graph(format!("audit: {e}")))?;
+    Ok(())
+}
+
+/// Change an SLI as a person (S7.4). The result must still be an SLI that could have been proposed:
+/// a ratio, never a percentile, on the journey's menu, inside the R9 limits. It becomes `human`
+/// (confidence 1.0), is audited before the change, and goes through the validator again (R2).
+/// A latency SLI whose threshold changes and whose good events are not given has its duration
+/// condition moved to the new threshold, so it stays a ratio against the threshold it shows.
+#[allow(clippy::too_many_arguments)]
+pub fn edit_sli(
+    engine: &StageEngine,
+    run_id: &str,
+    id: &Id,
+    edit: &SliEdit,
+    actor: &str,
+    redactor: &Redactor,
+    code: Option<&dyn CodeSource>,
+    now: i64,
+) -> Result<EditedSli, SliEditError> {
+    let actor = clean(redactor, actor, 100);
+    if actor.is_empty() {
+        return Err(SliEditError::Invalid(
+            "the person editing must be named, in at most 100 characters".into(),
+        ));
+    }
+    if edit.name.is_none()
+        && edit.scope.is_none()
+        && edit.valid.is_none()
+        && edit.good.is_none()
+        && edit.threshold.is_none()
+    {
+        return Err(SliEditError::Invalid("there is nothing to change".into()));
+    }
+    let _guard = engine.change_guard()?;
+    let ctx = context(engine, run_id, id)?;
+    let mut sli = ctx.sli.clone();
+    if let Some(n) = &edit.name {
+        sli.name = clean(redactor, n, MAX_TEXT);
+        if sli.name.is_empty() {
+            return Err(SliEditError::Invalid("the name must not be empty".into()));
+        }
+    }
+    if let Some(mut v) = edit.valid.clone() {
+        v.description = clean(redactor, &v.description, MAX_TEXT);
+        v.service = clean(redactor, &v.service, MAX_TEXT);
+        v.name = clean(redactor, &v.name, MAX_TEXT);
+        sli.valid = v;
+    }
+    if let Some(mut g) = edit.good.clone() {
+        g.description = clean(redactor, &g.description, MAX_TEXT);
+        sli.good = g;
+    }
+    if let Some(t) = &edit.threshold {
+        sli.threshold = t.clone();
+        if edit.good.is_none()
+            && sli.tenet == Tenet::Latency
+            && let Some(th) = &sli.threshold
+        {
+            for c in &mut sli.good.conditions {
+                if matches!(c.field.as_str(), "duration_ms" | "duration" | "latency_ms") {
+                    c.value = sre_core::ConditionValue::One(sre_core::Scalar::Number(th.value));
+                }
+            }
+        }
+    }
+    if let Some(scope) = edit.scope {
+        sli.scope = scope;
+    }
+    validate_proposal(ctx.kind, &sli).map_err(|e| SliEditError::Invalid(e.to_string()))?;
+    validate_ratio(&sli).map_err(|e| SliEditError::Invalid(e.to_string()))?;
+    let (boundary, component) = match sli.scope {
+        SliScope::Boundary => (ctx.others.0 + 1, ctx.others.1),
+        SliScope::Component => (ctx.others.0, ctx.others.1 + 1),
+    };
+    if boundary > MAX_BOUNDARY {
+        return Err(SliEditError::Invalid(format!(
+            "a journey has at most {MAX_BOUNDARY} boundary SLIs (R9)"
+        )));
+    }
+    if component > MAX_COMPONENT {
+        return Err(SliEditError::Invalid(format!(
+            "a journey has at most {MAX_COMPONENT} component SLIs (R9)"
+        )));
+    }
+    let mut envelope = FactEnvelope::new(
+        Source::Human,
+        Confidence::new(1.0).map_err(gerr)?,
+        sli.envelope.evidence_ref.clone(),
+        Stage::Sli,
+        Timestamp(now),
+    );
+    if let Some(c) = &sli.envelope.commit {
+        envelope = envelope.with_commit(c);
+    }
+    sli.envelope = envelope;
+    let node = NodeRecord::new(NodeKind::Sli, id, &sli).map_err(gerr)?;
+    audit(
+        engine,
+        &actor,
+        "edit_sli",
+        id.as_str(),
+        &ctx.node.body,
+        &node.body,
+        now,
+    )?;
+    // Written `proposed`: only the validator makes it `verified` (R2).
+    engine.graph().upsert_node(&node).map_err(gerr)?;
+    let key = graph::FactKey::Node(id.clone());
+    let unverified = match code {
+        None => Some(
+            "no repository is registered for this project, so the cited code could not be checked"
+                .to_owned(),
+        ),
+        Some(code) => match crate::validator::Validator::new(engine.graph().as_ref(), code, engine)
+            .validate(&key)
+            .map_err(gerr)?
+            .verdict
+        {
+            Verdict::Verified => None,
+            Verdict::Unverified { reason } => Some(reason),
+            Verdict::Skipped { status } => Some(format!("not checked: it is {status:?}")),
+        },
+    };
+    let stored = engine
+        .graph()
+        .get_node(id)
+        .map_err(gerr)?
+        .ok_or_else(|| SliEditError::NotFound(id.as_str().to_owned()))?;
+    Ok(EditedSli {
+        node: stored,
+        unverified,
+    })
+}
+
+/// Drop an SLI (S7.4): it, its MEASURED_AT edge and its DETECTS edges become `rejected` and leave the
+/// stage's output, so the stage can still be approved and only what is kept becomes `approved`.
+/// Audited before it is done. The last boundary SLI cannot be dropped (R9).
+pub fn drop_sli(
+    engine: &StageEngine,
+    run_id: &str,
+    id: &Id,
+    actor: &str,
+    redactor: &Redactor,
+    now: i64,
+) -> Result<(), SliEditError> {
+    let actor = clean(redactor, actor, 100);
+    if actor.is_empty() {
+        return Err(SliEditError::Invalid(
+            "the person dropping must be named, in at most 100 characters".into(),
+        ));
+    }
+    let _guard = engine.change_guard()?;
+    let ctx = context(engine, run_id, id)?;
+    if ctx.sli.scope == SliScope::Boundary && ctx.others.0 == 0 {
+        return Err(SliEditError::Invalid(
+            "the last boundary SLI cannot be dropped: a journey needs at least one before any component SLI (R9)".into(),
+        ));
+    }
+    let mut keys = vec![graph::FactKey::Node(id.clone())];
+    for nb in engine
+        .graph()
+        .neighbours(id, graph::Direction::Outgoing, None)
+        .map_err(gerr)?
+    {
+        if matches!(nb.edge.kind, EdgeKind::MeasuredAt | EdgeKind::Detects) {
+            keys.push(graph::FactKey::Edge(nb.edge.key()));
+        }
+    }
+    audit(
+        engine,
+        &actor,
+        "drop_sli",
+        id.as_str(),
+        &ctx.node.body,
+        &serde_json::json!({"dropped": true}),
+        now,
+    )?;
+    engine.withdraw(run_id, Stage::Sli, &keys)?;
+    Ok(())
+}

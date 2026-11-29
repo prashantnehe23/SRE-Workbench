@@ -140,7 +140,7 @@ export interface paths {
         put?: never;
         /**
          * Start (or resume) a stage
-         * @description Returns 409 `stage_blocked` if the previous stage is not approved (R4). The service view stage and the FMEA stage run over HTTP (202, then they await approval; the FMEA stage needs a model: 503 `model_not_configured` without one); another stage that is allowed to start answers 501 `not_implemented`. 409
+         * @description Returns 409 `stage_blocked` if the previous stage is not approved (R4). The service view, FMEA and SLI stages run over HTTP (202, then they await approval; the FMEA and SLI stages need a model: 503 `model_not_configured` without one); another stage that is allowed to start answers 501 `not_implemented`. 409
          *     `illegal_transition` if the stage cannot start from its current state. A stage that stopped
          *     at its cost cap resumes after the cap is raised (see `updateRun`). The optional body carries
          *     the inputs a stage needs, such as the repository path for the code stage. Calling start
@@ -460,7 +460,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Edit or drop an SLI (audited) */
+        /**
+         * Edit or drop an SLI (audited)
+         * @description Only while the SLI stage is awaiting approval (409 otherwise). An edit makes the SLI `human` and the validator checks it again; it must still be a ratio of good to valid events on the journey kind's menu, inside the limits of two boundary and three component SLIs. `dropped: true` withdraws it (and takes no other change); the last boundary SLI cannot be dropped. A latency SLI whose threshold changes has its duration condition moved to it.
+         */
         patch: operations["updateSli"];
         trace?: never;
     };
@@ -1156,6 +1159,15 @@ export interface components {
         };
         SliView: {
             sli: components["schemas"]["Sli"];
+            /** @description Where the SLI sits on the topology, in words a person can read. */
+            position: {
+                /** @description The service the component belongs to. */
+                service: string;
+                /** @description The component's name. */
+                component: string;
+                /** @description The services the component calls. */
+                calls: string[];
+            };
             /** @description Id of the component where it is measured (MEASURED_AT edge). */
             measured_at: string;
             /** @description Ids of the failure modes it detects (DETECTS edges). */
@@ -3190,6 +3202,13 @@ export interface operations {
                      *           "failure_modes": [
                      *             "failure_mode:payment-timeout"
                      *           ],
+                     *           "position": {
+                     *             "service": "checkout",
+                     *             "component": "checkout → payment: Charge",
+                     *             "calls": [
+                     *               "payment"
+                     *             ]
+                     *           },
                      *           "instrumentation": {
                      *             "existing": true,
                      *             "existing_spans": [
@@ -3277,6 +3296,13 @@ export interface operations {
                      *       "failure_modes": [
                      *         "failure_mode:payment-timeout"
                      *       ],
+                     *       "position": {
+                     *         "service": "checkout",
+                     *         "component": "checkout → payment: Charge",
+                     *         "calls": [
+                     *           "payment"
+                     *         ]
+                     *       },
                      *       "instrumentation": {
                      *         "existing": true,
                      *         "existing_spans": [
