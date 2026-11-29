@@ -4,6 +4,7 @@ pub mod context;
 pub mod criticality;
 pub mod enrich;
 pub mod gate;
+pub mod journey;
 pub mod metering;
 pub mod projection;
 pub mod reconcile;
