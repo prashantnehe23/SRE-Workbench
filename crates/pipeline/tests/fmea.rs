@@ -1138,3 +1138,30 @@ fn a_failure_mode_remembers_whether_its_path_was_seen_in_the_traces() {
         assert!(f.path_seen, "{}", f.id.as_str());
     }
 }
+
+#[test]
+fn the_reason_needs_15_characters_and_is_redacted() {
+    let (w, target) = staged_catastrophic();
+    let mut e = scores(Some(6), None, None);
+    e.justification = Some("fourteen chars".into()); // 14
+    assert!(matches!(
+        edit(&w, &target, e.clone(), "A").unwrap_err(),
+        FmeaError::Invalid(_)
+    ));
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    e.justification = Some(format!("fifteen chars! {key}"));
+    let out = edit(&w, &target, e, "A").unwrap();
+    assert!(!out.node.body.to_string().contains(key));
+    let leaked: i64 = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE after_json LIKE ?1",
+            [format!("%{key}%")],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+    // A fact that was never on the watchlist can go from 8 to 7 with no reason.
+    let (w2, t2) = staged();
+    edit(&w2, &t2, scores(Some(7), None, None), "A").unwrap();
+}

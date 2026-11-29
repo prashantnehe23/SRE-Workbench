@@ -413,6 +413,27 @@ fn key_ids_exist() {
     }
 }
 
+/// For comparison, and so the claim in PROGRESS.md cannot drift: by RPN alone, with the same strict
+/// matching, only 4 of the 7 are in the top ten. The priority band is what lifts the other two.
+#[test]
+fn by_rpn_alone_the_same_analysis_puts_only_four_of_the_seven_in_the_top_ten() {
+    let w = world();
+    run_fmea(&w);
+    let all = ranked(&w);
+    let top: Vec<&FailureMode> = all.iter().take(10).map(|(f, _)| f).collect();
+    let hit = KEY
+        .iter()
+        .filter(|(_, prefix, modes)| {
+            top.iter().any(|f| {
+                f.component_id.as_str().starts_with(prefix)
+                    && modes
+                        .is_none_or(|m| f.catalogue_id.as_deref().is_some_and(|c| m.contains(&c)))
+            })
+        })
+        .count();
+    assert_eq!(hit, 4);
+}
+
 /// THE ACCEPTANCE CRITERION (amended twice on the owner's decisions: 6 of the 7 in-scope key failure
 /// modes, then in the High or Critical priority band, which follows the severity floors of the owner's
 /// own fmea-automation repository). Each key entry is matched strictly: the component and the
