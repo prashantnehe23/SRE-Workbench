@@ -93,6 +93,7 @@ fn every_node_type_round_trips() {
             occurrence: ScoreSource::Rule,
             detection: ScoreSource::Model,
         },
+        path_seen: true,
         rationale: Some("No timeout is configured.".into()),
         envelope: env(),
     });

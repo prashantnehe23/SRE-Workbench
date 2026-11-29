@@ -173,6 +173,7 @@ impl G {
                 occurrence: ScoreSource::Model,
                 detection: ScoreSource::Model,
             },
+            path_seen: false,
             rationale: None,
             envelope: env(),
         };

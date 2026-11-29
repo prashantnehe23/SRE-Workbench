@@ -102,6 +102,7 @@ fn node_of(kind: NodeKind, name: &str) -> NodeRecord {
                     occurrence: ScoreSource::Model,
                     detection: ScoreSource::Model,
                 },
+                path_seen: false,
                 rationale: None,
                 envelope: env(),
             };

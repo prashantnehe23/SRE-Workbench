@@ -85,6 +85,7 @@ x-examples:
       occurrence: 6
       detection: 8
       score_sources: {severity: rule, occurrence: rule, detection: model}
+      path_seen: true
       rationale: No timeout is configured on the charge call.
       envelope: *envelope
   component-node: &component-node
@@ -233,6 +234,8 @@ x-examples:
     rpn: 432
     rationale: No timeout is configured on the charge call.
     score_sources: {severity: rule, occurrence: rule, detection: model}
+    priority: {band: critical, reason: "Critical: RPN 432"}
+    watchlist: true
     evidence: ["src/checkout/main.go:120-130"]
   run: &run
     id: run1
@@ -1400,10 +1403,18 @@ components:
         actor: {type: string, minLength: 1}
 
     # ---- FMEA and SLIs
+    FmeaPriority:
+      type: object
+      additionalProperties: false
+      description: "The priority band: the RPN's band (above 200 High, above 400 Critical) lifted by severity floors (severity 9 or more is never below High; severity 10 with the failure path seen in the traces and detection 6 or more is Critical). Derived on every read, never stored."
+      required: [band, reason]
+      properties:
+        band: {type: string, enum: [medium, high, critical]}
+        reason: {type: string}
     FmeaRow:
       type: object
       additionalProperties: false
-      required: [failure_mode, component_id, effect, cause, tenet, severity, occurrence, detection, rpn, rationale, score_sources, evidence]
+      required: [failure_mode, component_id, effect, cause, tenet, severity, occurrence, detection, rpn, priority, watchlist, rationale, score_sources, evidence]
       properties:
         failure_mode: {$ref: "#/components/schemas/FailureModeNode"}
         component_id: {type: string}
@@ -1414,6 +1425,8 @@ components:
         occurrence: {type: integer, minimum: 1, maximum: 10}
         detection: {type: integer, minimum: 1, maximum: 10}
         rpn: {type: integer, minimum: 1, maximum: 1000, description: Risk priority number = severity x occurrence x detection.}
+        priority: {$ref: "#/components/schemas/FmeaPriority"}
+        watchlist: {type: boolean, description: "True when severity is 9 or more: listed on the catastrophic watchlist whatever the RPN."}
         rationale: {type: [string, "null"], description: Why the model proposed these scores; null when all are set by rules or people.}
         score_sources: {$ref: "#/components/schemas/ScoreSources"}
         evidence: {type: array, items: {type: string}}
@@ -1432,6 +1445,7 @@ components:
         severity: {type: integer, minimum: 1, maximum: 10}
         occurrence: {type: integer, minimum: 1, maximum: 10}
         detection: {type: integer, minimum: 1, maximum: 10}
+        justification: {type: string, description: "Required (at least 15 characters) when the edit takes a severity 9 or 10 failure mode below 9. Recorded with the edit."}
     TelemetryToAdd:
       type: object
       additionalProperties: false
@@ -2029,6 +2043,11 @@ components:
           type: string
         occurrence:
           $ref: '#/components/schemas/Score'
+        path_seen:
+          description: |-
+            Whether the traces showed the path this failure would take when it was analysed. It feeds the
+            priority band (`priority::priority_for`) and is not a score.
+          type: boolean
         rationale:
           description: Why the model proposed the scores it did; none when rules or people set them all.
           type:
@@ -2051,6 +2070,7 @@ components:
       - occurrence
       - detection
       - score_sources
+      - path_seen
       - envelope
       type: object
     GoodEvents:

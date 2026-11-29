@@ -2,7 +2,7 @@
 // nothing here computes them, it orders and formats what it was given.
 import type { FmeaRow } from "../api/types";
 
-export type SortKey = "component" | "name" | "severity" | "occurrence" | "detection" | "rpn" | "tenet";
+export type SortKey = "component" | "name" | "severity" | "occurrence" | "detection" | "rpn" | "priority" | "tenet";
 export type Direction = "asc" | "desc";
 
 export const SOURCE_TEXT = { rule: "rule", model: "model", human: "you" } as const;
@@ -12,8 +12,15 @@ export function componentName(id: string): string {
   return id.replace(/^component:/, "");
 }
 
+/** The bands in order, for sorting: Critical above High above Medium. */
+const BAND_ORDER = { medium: 0, high: 1, critical: 2 } as const;
+
+export const BAND_TEXT = { medium: "Medium", high: "High", critical: "Critical" } as const;
+
 const value = (r: FmeaRow, key: SortKey): string | number => {
   switch (key) {
+    case "priority":
+      return BAND_ORDER[r.priority.band];
     case "component":
       return componentName(r.component_id);
     case "name":

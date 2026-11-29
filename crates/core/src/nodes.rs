@@ -194,9 +194,24 @@ pub struct FailureMode {
     pub occurrence: Score,
     pub detection: Score,
     pub score_sources: ScoreSources,
+    /// Whether the traces showed the path this failure would take when it was analysed. It feeds the
+    /// priority band (`priority::priority_for`) and is not a score.
+    pub path_seen: bool,
     /// Why the model proposed the scores it did; none when rules or people set them all.
     pub rationale: Option<String>,
     pub envelope: FactEnvelope,
+}
+
+impl FailureMode {
+    /// The priority band of this failure mode, derived from its scores each time it is read.
+    pub fn priority(&self) -> crate::priority::Priority {
+        crate::priority::priority_for(
+            self.severity,
+            self.occurrence,
+            self.detection,
+            self.path_seen,
+        )
+    }
 }
 
 /// What a rule is about.

@@ -30,3 +30,5 @@ journey, after the author read the demo's code and its answer key. They show tha
 minimums, evidence checks and ranking turn a sensible analysis into the ranking the criterion asks
 for. They say nothing about how well a real model would analyse this code. Regenerate with
 `REGENERATE_LLM_FIXTURES=1 cargo test -p pipeline --test fmea_fixture -- --test-threads=1`.
+
+(The FMEA recordings were regenerated when the FMEA skill gained its scoring anchors, because the prompt includes the skill; they are still authored.)

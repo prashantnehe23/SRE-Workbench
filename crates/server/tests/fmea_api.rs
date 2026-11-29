@@ -445,3 +445,49 @@ async fn an_edit_makes_the_scores_human_reorders_the_rows_and_stops_after_approv
         "approved"
     );
 }
+
+#[tokio::test]
+async fn rows_carry_their_priority_band_and_the_watchlist_flag_and_a_downgrade_needs_a_reason() {
+    let f = fx(true).await;
+    call(&f.app, "POST", &uri(&f, "stages/fmea/start"), None).await;
+    let (_, v) = call(&f.app, "GET", &uri(&f, "fmea"), None).await;
+    for r in v["rows"].as_array().unwrap() {
+        assert!(["medium", "high", "critical"].contains(&r["priority"]["band"].as_str().unwrap()));
+        assert!(r["priority"]["reason"].as_str().unwrap().contains("RPN"));
+        assert_eq!(r["watchlist"], r["severity"].as_i64().unwrap() >= 9);
+    }
+    // The model scored the call's modes severity 9: they are on the watchlist, whatever their RPN.
+    let row = v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["watchlist"] == true)
+        .unwrap()
+        .clone();
+    let id = row["failure_mode"]["id"].as_str().unwrap().to_owned();
+    let url = uri(&f, &format!("fmea/{id}"));
+    let (s, e) = call(
+        &f.app,
+        "PATCH",
+        &url,
+        Some(json!({"actor": "A", "severity": 5})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e.to_string().contains("reason"), "{e}");
+    let (s, out) = call(
+        &f.app,
+        "PATCH",
+        &url,
+        Some(json!({"actor": "A", "severity": 5, "justification": "The failure is absorbed by a retry in the client"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    assert_eq!(out["watchlist"], false);
+    assert!(
+        out["rationale"]
+            .as_str()
+            .unwrap()
+            .contains("absorbed by a retry")
+    );
+}

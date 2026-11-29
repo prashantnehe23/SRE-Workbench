@@ -26,6 +26,7 @@ use pipeline::stage::StageEngine;
 use pipeline::store::{MIGRATIONS, StoreFiles, open_with};
 use pipeline::validator::GitSource;
 use serde_json::{Value, json};
+use sre_core::priority::Band;
 use sre_core::redact::Redactor;
 use sre_core::{
     Confidence, EvidenceRef, FactEnvelope, FailureMode, Id, Journey, JourneyKind, Source, Stage,
@@ -371,13 +372,17 @@ const KEY: &[(&str, &str, Option<&[&str]>)] = &[
     ),
 ];
 
-/// How many of the key entries have a matching failure mode among the ten highest by RPN.
+/// How many of the key entries have a matching failure mode in the High or Critical priority band.
 fn key_hits(all: &[(FailureMode, Status)]) -> (usize, Vec<&'static str>) {
-    let top: Vec<&FailureMode> = all.iter().take(10).map(|(f, _)| f).collect();
+    let urgent: Vec<&FailureMode> = all
+        .iter()
+        .map(|(f, _)| f)
+        .filter(|f| f.priority().band >= Band::High)
+        .collect();
     let mut missed = vec![];
     let mut hit = 0;
     for (kid, prefix, modes) in KEY {
-        let found = top.iter().any(|f| {
+        let found = urgent.iter().any(|f| {
             f.component_id.as_str().starts_with(prefix)
                 && modes.is_none_or(|m| f.catalogue_id.as_deref().is_some_and(|c| m.contains(&c)))
         });
@@ -408,37 +413,32 @@ fn key_ids_exist() {
     }
 }
 
-/// What the authored model's analysis gives, measured strictly. This pins the number so a change
-/// in the stage or the answers shows up; it is NOT the acceptance criterion (see the next test).
+/// THE ACCEPTANCE CRITERION (amended twice on the owner's decisions: 6 of the 7 in-scope key failure
+/// modes, then in the High or Critical priority band, which follows the severity floors of the owner's
+/// own fmea-automation repository). Each key entry is matched strictly: the component and the
+/// catalogue modes that say what the key says. The answers are AUTHORED, so this shows the machinery,
+/// not a model; and the same ranking by RPN alone puts only 4 of the 7 in the top 10.
 #[test]
-fn measured_strictly_the_authored_analysis_puts_four_of_the_seven_key_failure_modes_in_the_top_ten()
-{
+fn on_the_fixture_at_least_six_of_the_seven_in_scope_key_failure_modes_are_high_or_critical() {
     let w = world();
     run_fmea(&w);
     key_ids_exist();
     let all = ranked(&w);
-    eprintln!("top 10 by RPN:");
-    for (f, _) in all.iter().take(10) {
+    eprintln!("failure modes by band:");
+    for (f, _) in all
+        .iter()
+        .filter(|(f, _)| f.priority().band >= Band::High)
+        .take(40)
+    {
         eprintln!(
-            "  {:4} {}",
+            "  {:8} {:4} {}",
+            f.priority().band.to_string(),
             rpn(f.severity, f.occurrence, f.detection),
             f.id.as_str()
         );
     }
     let (hit, missed) = key_hits(&all);
     eprintln!("{hit} of {}; missed: {missed:?}", KEY.len());
-    assert_eq!((hit, missed.len()), (4, 3), "{missed:?}");
-}
-
-/// THE ACCEPTANCE CRITERION (amended): at least 6 of the 7. It is NOT MET with the authored answers
-/// under strict matching (4 of 7), so S6.2 is blocked on it. It stays here, ignored, so it cannot be
-/// forgotten, and it is the test to run once a real model's captured answers exist.
-#[test]
-#[ignore = "S6.2 is blocked: 4 of 7 under strict matching; needs captured model answers or an owner decision"]
-fn on_the_fixture_at_least_six_of_the_seven_in_scope_key_failure_modes_are_in_the_top_ten() {
-    let w = world();
-    run_fmea(&w);
-    let (hit, missed) = key_hits(&ranked(&w));
     assert!(hit >= 6, "{hit} of {}; missed {missed:?}", KEY.len());
 }
 

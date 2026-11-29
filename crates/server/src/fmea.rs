@@ -110,6 +110,8 @@ fn row(
         "occurrence": fm.occurrence.get(),
         "detection": fm.detection.get(),
         "rpn": rpn(fm.severity, fm.occurrence, fm.detection),
+        "priority": {"band": fm.priority().band, "reason": fm.priority().reason},
+        "watchlist": sre_core::priority::on_watchlist(fm.severity),
         "rationale": fm.rationale,
         "score_sources": fm.score_sources,
         "evidence": evidence,
@@ -156,6 +158,7 @@ struct Body {
     severity: Option<u8>,
     occurrence: Option<u8>,
     detection: Option<u8>,
+    justification: Option<String>,
 }
 
 pub async fn update_scores(
@@ -194,6 +197,7 @@ pub async fn update_scores(
                 severity: b.severity,
                 occurrence: b.occurrence,
                 detection: b.detection,
+                justification: b.justification,
             },
             &b.actor,
             &redactor,

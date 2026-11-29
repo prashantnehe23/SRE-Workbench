@@ -1103,6 +1103,12 @@ export interface components {
             reason: string;
             actor: string;
         };
+        /** @description The priority band: the RPN's band (above 200 High, above 400 Critical) lifted by severity floors (severity 9 or more is never below High; severity 10 with the failure path seen in the traces and detection 6 or more is Critical). Derived on every read, never stored. */
+        FmeaPriority: {
+            /** @enum {string} */
+            band: "medium" | "high" | "critical";
+            reason: string;
+        };
         FmeaRow: {
             failure_mode: components["schemas"]["FailureModeNode"];
             component_id: string;
@@ -1114,6 +1120,9 @@ export interface components {
             detection: number;
             /** @description Risk priority number = severity x occurrence x detection. */
             rpn: number;
+            priority: components["schemas"]["FmeaPriority"];
+            /** @description True when severity is 9 or more: listed on the catastrophic watchlist whatever the RPN. */
+            watchlist: boolean;
             /** @description Why the model proposed these scores; null when all are set by rules or people. */
             rationale: string | null;
             score_sources: components["schemas"]["ScoreSources"];
@@ -1127,6 +1136,8 @@ export interface components {
             severity?: number;
             occurrence?: number;
             detection?: number;
+            /** @description Required (at least 15 characters) when the edit takes a severity 9 or 10 failure mode below 9. Recorded with the edit. */
+            justification?: string;
         };
         TelemetryToAdd: {
             /** @enum {string} */
@@ -1473,6 +1484,11 @@ export interface components {
             id: components["schemas"]["Id"];
             name: string;
             occurrence: components["schemas"]["Score"];
+            /**
+             * @description Whether the traces showed the path this failure would take when it was analysed. It feeds the
+             *     priority band (`priority::priority_for`) and is not a score.
+             */
+            path_seen: boolean;
             /** @description Why the model proposed the scores it did; none when rules or people set them all. */
             rationale?: string | null;
             score_sources: components["schemas"]["ScoreSources"];
@@ -2978,6 +2994,7 @@ export interface operations {
                      *                 "occurrence": "rule",
                      *                 "detection": "model"
                      *               },
+                     *               "path_seen": true,
                      *               "rationale": "No timeout is configured on the charge call.",
                      *               "envelope": {
                      *                 "source": "code",
@@ -3004,6 +3021,11 @@ export interface operations {
                      *             "occurrence": "rule",
                      *             "detection": "model"
                      *           },
+                     *           "priority": {
+                     *             "band": "critical",
+                     *             "reason": "Critical: RPN 432"
+                     *           },
+                     *           "watchlist": true,
                      *           "evidence": [
                      *             "src/checkout/main.go:120-130"
                      *           ]
@@ -3067,6 +3089,7 @@ export interface operations {
                      *             "occurrence": "rule",
                      *             "detection": "model"
                      *           },
+                     *           "path_seen": true,
                      *           "rationale": "No timeout is configured on the charge call.",
                      *           "envelope": {
                      *             "source": "code",
@@ -3093,6 +3116,11 @@ export interface operations {
                      *         "occurrence": "rule",
                      *         "detection": "model"
                      *       },
+                     *       "priority": {
+                     *         "band": "critical",
+                     *         "reason": "Critical: RPN 432"
+                     *       },
+                     *       "watchlist": true,
                      *       "evidence": [
                      *         "src/checkout/main.go:120-130"
                      *       ]
@@ -3344,6 +3372,7 @@ export interface operations {
                      *               "occurrence": "rule",
                      *               "detection": "model"
                      *             },
+                     *             "path_seen": true,
                      *             "rationale": "No timeout is configured on the charge call.",
                      *             "envelope": {
                      *               "source": "code",

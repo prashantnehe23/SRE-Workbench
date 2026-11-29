@@ -423,8 +423,8 @@ pub fn propose(cfg: &FmeaRun<'_>) -> Result<(Batch, FmeaReport), FmeaError> {
             && calls
                 .iter()
                 .all(|e| e.body.get("timeout_ms").is_none_or(Value::is_null));
-        let detection_floor = (!observed(comp, calls, &facts, traces))
-            .then_some(cfg.config.detection_when_not_observed);
+        let not_observed = !observed(comp, calls, &facts, traces);
+        let detection_floor = not_observed.then_some(cfg.config.detection_when_not_observed);
 
         let mut body = format!(
             "component: {cid}\nname: {}\nservice: {} (criticality score {service_score:.2}, critical)\nkind: {}\n",
@@ -689,6 +689,7 @@ pub fn propose(cfg: &FmeaRun<'_>) -> Result<(Batch, FmeaReport), FmeaError> {
                     occurrence: o_src,
                     detection: d_src,
                 },
+                path_seen: !not_observed,
                 rationale: (!rationale.is_empty()).then_some(rationale),
                 envelope: match envelope(&primary) {
                     Some(e) => e,
@@ -809,11 +810,14 @@ pub fn run_fmea_stage(cfg: &FmeaRun<'_>) -> Result<FmeaReport, FmeaError> {
 }
 
 /// What a person changed: only the scores present.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScoreEdit {
     pub severity: Option<u8>,
     pub occurrence: Option<u8>,
     pub detection: Option<u8>,
+    /// Why, in the person's words. Required when the edit takes a failure mode off the catastrophic
+    /// watchlist (severity 9 or more, lowered below 9); ignored otherwise.
+    pub justification: Option<String>,
 }
 
 /// The result of an edit.
@@ -886,6 +890,26 @@ pub fn edit_scores(
     }
     let mut fm: FailureMode = serde_json::from_value(old.body.clone())
         .map_err(|e| FmeaError::Graph(format!("the failure mode is unreadable: {e}")))?;
+    // A catastrophic severity is not lowered without a stated reason (S6.3b).
+    let justification: String = redactor
+        .redact(edit.justification.as_deref().unwrap_or("").trim())
+        .trim()
+        .chars()
+        .take(500)
+        .collect();
+    let takes_off_watchlist =
+        sev.is_some_and(|new| sre_core::priority::lowers_watchlist_severity(fm.severity, new));
+    if takes_off_watchlist
+        && justification.chars().count() < sre_core::priority::MIN_DOWNGRADE_JUSTIFICATION_CHARS
+    {
+        return Err(FmeaError::Invalid(format!(
+            "lowering a severity of {} or more below {} needs a written reason of at least {} characters",
+            sre_core::priority::CATASTROPHIC_SEVERITY,
+            sre_core::priority::CATASTROPHIC_SEVERITY,
+            sre_core::priority::MIN_DOWNGRADE_JUSTIFICATION_CHARS
+        )));
+    }
+    let old_severity = fm.severity.get();
     if let Some(s) = sev {
         fm.severity = s;
         fm.score_sources.severity = ScoreSource::Human;
@@ -898,7 +922,14 @@ pub fn edit_scores(
         fm.detection = d;
         fm.score_sources.detection = ScoreSource::Human;
     }
-    let note = format!("Scores edited by {actor}.");
+    let note = if takes_off_watchlist {
+        format!(
+            "Scores edited by {actor}. Severity lowered from {old_severity} to {}: {justification}",
+            fm.severity.get()
+        )
+    } else {
+        format!("Scores edited by {actor}.")
+    };
     fm.rationale = Some(match fm.rationale.take() {
         Some(r) if !r.is_empty() => format!("{r} {note}"),
         _ => note,

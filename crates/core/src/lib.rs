@@ -11,6 +11,7 @@ mod edges;
 mod envelope;
 mod error;
 mod nodes;
+pub mod priority;
 pub mod redact;
 pub mod schema;
 

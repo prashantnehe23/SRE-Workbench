@@ -193,6 +193,10 @@
     "occurrence": {
       "$ref": "#/$defs/Score"
     },
+    "path_seen": {
+      "description": "Whether the traces showed the path this failure would take when it was analysed. It feeds the\npriority band (`priority::priority_for`) and is not a score.",
+      "type": "boolean"
+    },
     "rationale": {
       "description": "Why the model proposed the scores it did; none when rules or people set them all.",
       "type": [
@@ -221,6 +225,7 @@
     "occurrence",
     "detection",
     "score_sources",
+    "path_seen",
     "envelope"
   ],
   "title": "FailureMode",

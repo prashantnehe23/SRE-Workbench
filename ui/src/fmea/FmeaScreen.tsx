@@ -4,7 +4,7 @@ import type { ApiError, Fmea, FmeaRow, StageStatus } from "../api/types";
 import { statusLabel } from "../components/model";
 import { asApiError, ok, useLoad } from "../load";
 import { Approve } from "../stages/Approve";
-import { componentName, type Direction, firstDirection, SOURCE_TEXT, type SortKey, sortRows } from "./model";
+import { BAND_TEXT, componentName, type Direction, firstDirection, SOURCE_TEXT, type SortKey, sortRows } from "./model";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -22,6 +22,7 @@ const COLUMNS: { key: SortKey | null; label: string }[] = [
   { key: "occurrence", label: "O" },
   { key: "detection", label: "D" },
   { key: "rpn", label: "RPN" },
+  { key: "priority", label: "Priority" },
   { key: "tenet", label: "Tenet" },
   { key: null, label: "Evidence" },
 ];
@@ -42,15 +43,24 @@ function Edit({
   const [o, setO] = useState(String(row.occurrence));
   const [d, setD] = useState(String(row.detection));
   const [actor, setActor] = useState("");
+  const [why, setWhy] = useState("");
   const [error, setError] = useState<ApiError | null>(null);
   const name = row.failure_mode.name;
+  // The server decides what needs a reason; the form asks for one when a severity 9 or 10 is being lowered.
+  const lowering = row.watchlist && Number(s) < 9;
   const save = async () => {
     setError(null);
     try {
       await ok(
         api.PATCH("/api/projects/{projectId}/fmea/{failureModeId}", {
           params: { path: { projectId, failureModeId: row.failure_mode.id } },
-          body: { actor, severity: Number(s), occurrence: Number(o), detection: Number(d) },
+          body: {
+            actor,
+            severity: Number(s),
+            occurrence: Number(o),
+            detection: Number(d),
+            ...(lowering ? { justification: why } : {}),
+          },
         }),
       );
       setOpen(false);
@@ -82,12 +92,18 @@ function Edit({
       {field("Severity", s, setS)}
       {field("Occurrence", o, setO)}
       {field("Detection", d, setD)}
+      {lowering && (
+        <label>
+          Why is the severity lower? (required: this failure mode is on the catastrophic watchlist)
+          <textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
+        </label>
+      )}
       <label>
         Your name
         <input value={actor} onChange={(e) => setActor(e.target.value)} />
       </label>
       <p className="muted">1 is best and 10 is worst on each scale. You may score below a rule's minimum; the edit is recorded under your name.</p>
-      <button type="submit" disabled={!actor.trim()}>
+      <button type="submit" disabled={!actor.trim() || (lowering && !why.trim())}>
         Save scores
       </button>
       <button type="button" onClick={() => setOpen(false)}>
@@ -140,9 +156,26 @@ function Loaded({
     <>
       <p className="legend">
         S is severity, O occurrence and D detection, each from 1 to 10 with 10 the worst (most severe, most likely, hardest to
-        detect). RPN is S × O × D, computed by the server. Beside each score: who set it — a <em>rule</em> from evidence, the{" "}
+        detect). RPN is S × O × D, computed by the server. The priority band follows the RPN (above 200 High, above 400 Critical) but a severity of 9 or more is never below High. Beside each score: who set it — a <em>rule</em> from evidence, the{" "}
         <em>model</em> with a rationale, or <em>you</em>.
       </p>
+      {fmea.rows.some((r) => r.watchlist) && (
+        <section aria-label="Catastrophic watchlist">
+          <h3>Catastrophic watchlist</h3>
+          <p className="muted">
+            Severity 9 or 10. These stay at High or above however low the RPN is, and lowering one below 9 needs a written reason.
+          </p>
+          <ul>
+            {fmea.rows
+              .filter((r) => r.watchlist)
+              .map((r) => (
+                <li key={r.failure_mode.id}>
+                  {componentName(r.component_id)}: {r.failure_mode.name} (severity {r.severity}, RPN {r.rpn}, {BAND_TEXT[r.priority.band]})
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
       {rows.length === 0 ? (
         <p>No failure modes yet. They appear once the FMEA stage has run.</p>
       ) : (
@@ -199,6 +232,13 @@ function Loaded({
                   </td>
                   <td>
                     <strong>{r.rpn}</strong>
+                  </td>
+                  <td title={r.priority.reason}>
+                    <span className="tag" data-band={r.priority.band}>
+                      {BAND_TEXT[r.priority.band]}
+                    </span>
+                    <br />
+                    <span className="muted">{r.priority.reason}</span>
                   </td>
                   <td>{r.tenet}</td>
                   <td>{r.evidence.join(", ")}</td>

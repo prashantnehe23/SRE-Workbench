@@ -848,6 +848,7 @@ fn scores(sev: Option<u8>, occ: Option<u8>, det: Option<u8>) -> ScoreEdit {
         severity: sev,
         occurrence: occ,
         detection: det,
+        justification: None,
     }
 }
 
@@ -1024,6 +1025,7 @@ fn a_failure_mode_the_stage_did_not_write_cannot_be_edited() {
             occurrence: ScoreSource::Model,
             detection: ScoreSource::Model,
         },
+        path_seen: false,
         rationale: None,
         envelope: env(Source::Llm, ev.as_str(), Stage::Fmea),
     };
@@ -1033,4 +1035,106 @@ fn a_failure_mode_the_stage_did_not_write_cannot_be_edited() {
     );
     let err = edit(&w, fid.as_str(), scores(Some(9), None, None), "A").unwrap_err();
     assert!(matches!(err, FmeaError::NotFound(_)), "{err}");
+}
+
+// ---- S6.3b: the catastrophic watchlist and the guarded downgrade ----
+
+/// A staged FMEA in which the model scores every failure mode severity 10.
+fn staged_catastrophic() -> (World, String) {
+    let w = world();
+    add_components(&w);
+    let model = Model::new(|cid, prompt| {
+        let ev = first_evidence(prompt);
+        json!({"failure_modes": [fm(cid, Some(if cid.contains("handler") { "compute.crash" } else { "sync_call.error" }), 10, 3, 3, &[&ev])]}).to_string()
+    });
+    let (tally, red) = (ValidityTally::default(), Redactor::standard());
+    run_fmea_stage(&run(&w, &model, &tally, &red)).unwrap();
+    let id = modes(&w)
+        .into_iter()
+        .next()
+        .unwrap()
+        .0
+        .id
+        .as_str()
+        .to_owned();
+    (w, id)
+}
+
+#[test]
+fn lowering_a_watchlist_severity_below_9_needs_a_written_reason() {
+    let (w, target) = staged_catastrophic();
+    let before = modes(&w)
+        .into_iter()
+        .find(|(f, _)| f.id.as_str() == target)
+        .unwrap()
+        .0;
+    assert_eq!(before.severity.get(), 10);
+    // No reason, or a short one: refused, and nothing changes.
+    for j in [None, Some("too short"), Some("                    ")] {
+        let mut e = scores(Some(6), None, None);
+        e.justification = j.map(str::to_owned);
+        let err = edit(&w, &target, e, "A").unwrap_err();
+        assert!(
+            matches!(err, FmeaError::Invalid(ref m) if m.contains("reason")),
+            "{err}"
+        );
+    }
+    assert_eq!(
+        modes(&w)
+            .into_iter()
+            .find(|(f, _)| f.id.as_str() == target)
+            .unwrap()
+            .0,
+        before
+    );
+    // With a reason it goes through, and the reason is kept with the failure mode and in the audit.
+    let mut e = scores(Some(6), None, None);
+    e.justification = Some("The charge is reversible within the hour".into());
+    let out = edit(&w, &target, e, "Alex Rivera").unwrap();
+    let f: FailureMode = serde_json::from_value(out.node.body).unwrap();
+    assert_eq!(f.severity.get(), 6);
+    assert!(
+        f.rationale
+            .unwrap()
+            .contains("The charge is reversible within the hour")
+    );
+    let after: String = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT after_json FROM audit_log WHERE action = 'edit_failure_mode_scores' AND object = ?1",
+            [&target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(after.contains("The charge is reversible within the hour"));
+}
+
+#[test]
+fn a_reason_is_not_needed_to_stay_on_the_watchlist_or_for_other_items() {
+    let (w, target) = staged_catastrophic();
+    // 10 to 9 stays on the watchlist.
+    edit(&w, &target, scores(Some(9), None, None), "A").unwrap();
+    // Raising is fine, and so is any other score.
+    edit(&w, &target, scores(None, Some(7), Some(7)), "A").unwrap();
+    // A failure mode that was never on the watchlist can go lower freely.
+    let (w2, t2) = staged();
+    edit(&w2, &t2, scores(Some(2), None, None), "A").unwrap();
+}
+
+#[test]
+fn a_failure_mode_remembers_whether_its_path_was_seen_in_the_traces() {
+    let w = world();
+    add_components(&w);
+    let model = Model::new(all_modes_for_everything);
+    let (tally, red) = (ValidityTally::default(), Redactor::standard());
+    let (batch, _) = propose(&run(&w, &model, &tally, &red)).unwrap();
+    // web's call to api is in the traces, so its failure modes were analysed with the path seen.
+    for n in batch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::FailureMode)
+    {
+        let f: FailureMode = serde_json::from_value(n.body.clone()).unwrap();
+        assert!(f.path_seen, "{}", f.id.as_str());
+    }
 }

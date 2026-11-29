@@ -22,6 +22,8 @@ function rows(): Json[] {
     r.occurrence = o;
     r.detection = d;
     r.rpn = s * o * d;
+    r.priority = { band: s * o * d > 400 ? "critical" : s * o * d > 200 || s >= 9 ? "high" : "medium", reason: s >= 9 && s * o * d <= 200 ? `High: severity ${s} floor, RPN ${s * o * d} alone would be Medium` : `RPN ${s * o * d}` };
+    r.watchlist = s >= 9;
     r.tenet = tenet;
     r.score_sources = sources;
     r.rationale = `Because of ${name}.`;
@@ -98,7 +100,7 @@ describe("FMEA screen", () => {
     render(<App />);
     const table = await screen.findByRole("table", { name: "Failure modes" });
     const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
-    expect(heads.slice(0, 9)).toEqual(["Component", "Failure mode", "Effect", "S", "O", "D", "RPN", "Tenet", "Evidence"]);
+    expect(heads.slice(0, 10)).toEqual(["Component", "Failure mode", "Effect", "S", "O", "D", "RPN", "Priority", "Tenet", "Evidence"]);
     const first = within(table).getAllByRole("row")[1] as HTMLElement;
     expect(within(first).getByText("432")).toBeTruthy();
     expect(within(first).getByText("web.call.api")).toBeTruthy();
@@ -185,5 +187,46 @@ describe("FMEA screen", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Run the FMEA" }));
     expect(await screen.findByRole("form", { name: "Approve the FMEA" })).toBeTruthy();
+  });
+});
+
+describe("priority and the catastrophic watchlist", () => {
+  it("shows each band with its reason and lists severity 9 and 10 on the watchlist whatever the RPN", async () => {
+    api();
+    render(<App />);
+    const list = await screen.findByRole("region", { name: "Catastrophic watchlist" });
+    const items = within(list).getAllByRole("listitem").map((l) => l.textContent);
+    expect(items.some((t) => t?.includes("Alpha") && t.includes("severity 9"))).toBe(true);
+    expect(items.some((t) => t?.includes("Charlie") && t.includes("severity 10") && t.includes("High"))).toBe(true);
+    expect(items.some((t) => t?.includes("Bravo"))).toBe(false);
+    const table = screen.getByRole("table", { name: "Failure modes" });
+    // Charlie is RPN 40, which is Medium on its own, and is High because of its severity.
+    expect(within(table).getByText(/High: severity 10 floor, RPN 40 alone would be Medium/)).toBeTruthy();
+  });
+
+  it("sorts by priority", async () => {
+    api();
+    render(<App />);
+    await screen.findByRole("table", { name: "Failure modes" });
+    fireEvent.click(screen.getByRole("button", { name: "Priority" }));
+    expect(screen.getByRole("columnheader", { name: "Priority" }).getAttribute("aria-sort")).toBe("descending");
+    expect(names()[0]).toBe("Alpha"); // critical (432), then the two High
+  });
+
+  it("asks for a reason when a watchlist severity is lowered, and sends it", async () => {
+    const mock = api();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit scores of Charlie (cart.call.x)" }));
+    const form = screen.getByRole("form", { name: "Edit scores of Charlie (cart.call.x)" });
+    expect(within(form).queryByLabelText(/Why is the severity lower/)).toBeNull();
+    fireEvent.change(within(form).getByLabelText("Severity"), { target: { value: "6" } });
+    fireEvent.change(within(form).getByLabelText("Your name"), { target: { value: "Alex" } });
+    const save = within(form).getByRole("button", { name: "Save scores" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(form).getByLabelText(/Why is the severity lower/), { target: { value: "A retry absorbs it" } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(mock.calls).toContain("PATCH /api/projects/p1/fmea/failure_mode%3Ac"));
+    expect(mock.bodies.find((b) => b.call.startsWith("PATCH"))?.body).toMatchObject({ severity: 6, justification: "A retry absorbs it" });
   });
 });
