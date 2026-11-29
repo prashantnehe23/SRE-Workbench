@@ -103,6 +103,13 @@ impl EnvModels {
     }
 }
 
+impl EnvModels {
+    /// The provider and model used when nothing asks for another.
+    pub fn default_choice(&self) -> &Choice {
+        &self.config.default
+    }
+}
+
 impl Models for EnvModels {
     fn for_stage(
         &self,

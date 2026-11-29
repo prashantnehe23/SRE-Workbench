@@ -296,3 +296,148 @@ fn env_models_need_a_key_and_a_well_formed_model_setting() {
             .is_some()
     );
 }
+
+const KEY: &str = "sk-test-abcdefghijklmnopqrstuvwxyz0123456789";
+
+/// Models whose redactor knows a (fake) configured key, as `EnvModels` does.
+struct KeyAware(Arc<dyn Provider>);
+impl server::models::Models for KeyAware {
+    fn for_stage(
+        &self,
+        _: &Arc<pipeline::stage::StageEngine>,
+        _: &str,
+        _: sre_core::Stage,
+    ) -> Result<server::models::StageModel, server::models::ModelsError> {
+        Ok(server::models::StageModel {
+            provider: self.0.clone(),
+            model: "m".into(),
+        })
+    }
+    fn redactor(&self) -> Redactor {
+        llm::config::ProviderKeys::from_env(|n| (n == "OPENAI_API_KEY").then(|| KEY.to_owned()))
+            .redactor()
+    }
+}
+
+fn fx_with(models: Arc<dyn server::models::Models>) -> Fx {
+    let f = fx(false);
+    f.ws.set_models(models).unwrap();
+    f
+}
+
+#[tokio::test]
+async fn a_configured_key_never_comes_back_in_a_step_or_an_edit() {
+    // The model's answer carries the key; so does the person's edit.
+    let leaky = json!({
+        "journey": {"name": "x", "kind": "request_response", "description": "x", "business_impact": "x", "entry_point": "x"},
+        "steps": [{"position": 1, "name": "Pay", "description": format!("uses {KEY}")}]
+    })
+    .to_string();
+    let f = fx_with(Arc::new(KeyAware(Arc::new(Answers(leaky)))));
+    let p = project(&f.app).await;
+    let (s, v) = call(
+        &f.app,
+        "PUT",
+        &format!("/api/projects/{p}/journey"),
+        Some(description()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!v.to_string().contains(KEY));
+    let (s, st) = call(
+        &f.app,
+        "PATCH",
+        &format!("/api/projects/{p}/journey/steps/1"),
+        Some(json!({"name": "Pay", "description": format!("now {KEY}"), "actor": format!("me {KEY}")})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!st.to_string().contains(KEY));
+    let (_, g) = call(&f.app, "GET", &format!("/api/projects/{p}/journey"), None).await;
+    assert!(!g.to_string().contains(KEY));
+    // Nor is it in the audit log.
+    let c = rusqlite::Connection::open(f._dir.path().join("workbench.db")).unwrap();
+    let leaked: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE actor LIKE ?1 OR before_json LIKE ?1 OR after_json LIKE ?1",
+            [format!("%{KEY}%")],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+}
+
+#[tokio::test]
+async fn the_cost_cap_is_a_409_and_an_unusable_answer_is_a_502_without_the_key() {
+    struct Capped;
+    impl Provider for Capped {
+        fn id(&self) -> ProviderId {
+            ProviderId::OpenAi
+        }
+        fn supports_json_schema(&self) -> bool {
+            true
+        }
+        fn chat(&self, _: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+            Err(ProviderError::CostCap {
+                spent: 5.0,
+                cap: 5.0,
+            })
+        }
+    }
+    let f = fx_with(Arc::new(KeyAware(Arc::new(Capped))));
+    let p = project(&f.app).await;
+    let (s, e) = call(
+        &f.app,
+        "PUT",
+        &format!("/api/projects/{p}/journey"),
+        Some(description()),
+    )
+    .await;
+    assert_eq!(
+        (s, e["code"].as_str()),
+        (StatusCode::CONFLICT, Some("cost_cap"))
+    );
+
+    let f = fx_with(Arc::new(KeyAware(Arc::new(Answers(format!(
+        "not json {KEY}"
+    ))))));
+    let p = project(&f.app).await;
+    let (s, e) = call(
+        &f.app,
+        "PUT",
+        &format!("/api/projects/{p}/journey"),
+        Some(description()),
+    )
+    .await;
+    assert_eq!(
+        (s, e["code"].as_str()),
+        (StatusCode::BAD_GATEWAY, Some("model_output_invalid"))
+    );
+    assert!(!e.to_string().contains(KEY));
+}
+
+#[test]
+fn env_models_choose_the_provider_and_model_they_are_told_to() {
+    use llm::config::ProviderKeys;
+    let both = |n: &str| Some(format!("sk-test-{n}-abcdefghijklmnopqrstuvwxyz0123456789"));
+    let name = |m: &EnvModels| {
+        (
+            m.default_choice().provider,
+            m.default_choice().model.clone(),
+        )
+    };
+    let m = EnvModels::new(ProviderKeys::from_env(both), None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(name(&m), (ProviderId::OpenAi, "gpt-4o-mini".to_owned()));
+    let m = EnvModels::new(
+        ProviderKeys::from_env(both),
+        Some("Mistral/mistral-large-latest"),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        name(&m),
+        (ProviderId::Mistral, "mistral-large-latest".to_owned())
+    );
+}
