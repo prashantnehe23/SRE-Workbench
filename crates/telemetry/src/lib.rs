@@ -2,4 +2,5 @@
 
 pub mod import;
 pub mod journey;
+pub mod sli_engine;
 pub mod topology;

@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde_json = "1"
+hdrhistogram = { version = "7", default-features = false }
 sre-core = { package = "core", path = "../core" }
 
 [dev-dependencies]
