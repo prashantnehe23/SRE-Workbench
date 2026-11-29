@@ -116,6 +116,7 @@ async fn the_default_allowlist_is_loopback_and_nothing_else_gets_in() {
         "http://127.0.0.2/p",
         "http://localhost:3000/p",
         "http://[::1]:9/p",
+        "http://LOCALHOST:3000/p",
     ] {
         assert!(loopback.check(ok).is_ok(), "{ok}");
     }
@@ -125,6 +126,8 @@ async fn the_default_allowlist_is_loopback_and_nothing_else_gets_in() {
         "http://example.com/p",
         "http://127.0.0.1.evil.example/p",
         "http://127.0.0.1@evil.example/p",
+        "http://[::1]@evil.example/p",
+        "http://[::ffff:127.0.0.1]/p",
         "https://127.0.0.1/p", // no TLS here: refused with its own reason
         "not a url",
     ] {
@@ -227,21 +230,29 @@ fn latency_is_measured_from_the_scheduled_start_not_from_when_it_was_sent() {
         std::thread::sleep(Duration::from_millis(300)); // not an await: nothing else can run
         job.await.unwrap().unwrap()
     });
-    let slowest = report
+    // Every request due inside the stall (it ran from about 200 to 500 ms) was sent late, and each
+    // must show at least the time it was overdue. Measured from the send time they would all be
+    // a few milliseconds.
+    let in_stall: Vec<_> = report
         .samples
         .iter()
-        .max_by(|a, b| a.latency_ms.total_cmp(&b.latency_ms))
-        .unwrap();
+        .filter(|s| (230.0..=450.0).contains(&s.scheduled_ms))
+        .collect();
     assert!(
-        slowest.latency_ms >= 250.0,
-        "a request was due during a 300 ms stall but the slowest shows {} ms",
-        slowest.latency_ms
+        in_stall.len() >= 15,
+        "only {} requests were due in the stall",
+        in_stall.len()
     );
-    assert!(
-        (150.0..=520.0).contains(&slowest.scheduled_ms),
-        "{}",
-        slowest.scheduled_ms
-    );
+    for s in in_stall {
+        let overdue = 480.0 - s.scheduled_ms; // sent no earlier than about 480 ms, with margin
+        assert!(
+            s.latency_ms >= overdue,
+            "request {} due at {} ms shows only {} ms",
+            s.seq,
+            s.scheduled_ms,
+            s.latency_ms
+        );
+    }
     // Requests due after the stall are on time again.
     let last = report.samples.iter().max_by_key(|s| s.seq).unwrap();
     assert!(last.latency_ms < 100.0, "{} ms", last.latency_ms);
@@ -301,6 +312,7 @@ async fn a_plan_that_makes_no_sense_is_refused_with_the_reason() {
     for (mut cfg, word) in [
         (config(addr, 0, 1_000), "rate"),
         (config(addr, 500, 0), "duration"),
+        (config(addr, 500, u64::MAX), "duration"),
         (config(addr, 100_000, 1_000), "rate"),
         (config(addr, 100, 1_000), "method"),
     ] {

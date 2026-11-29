@@ -30,6 +30,8 @@ use tokio::time::Instant;
 pub const MAX_CONSECUTIVE_FAILURES: u32 = 20;
 /// The highest arrival rate accepted (the design targets 500 a second from a laptop).
 pub const MAX_RATE_PER_SEC: u32 = 5_000;
+/// The longest run accepted, in milliseconds (one hour).
+pub const MAX_DURATION_MS: u64 = 3_600_000;
 
 /// Why a run could not start or finish.
 #[derive(Debug)]
@@ -326,8 +328,11 @@ pub async fn run(config: LoadConfig, allowlist: &Allowlist) -> Result<LoadReport
             config.rate_per_sec
         )));
     }
-    if config.duration_ms == 0 {
-        return Err(LoadError::Invalid("the duration must be above 0 ms".into()));
+    if config.duration_ms == 0 || config.duration_ms > MAX_DURATION_MS {
+        return Err(LoadError::Invalid(format!(
+            "the duration must be from 1 ms to {MAX_DURATION_MS} ms (one hour), got {}",
+            config.duration_ms
+        )));
     }
     if config.timeout_ms == 0 {
         return Err(LoadError::Invalid("the timeout must be above 0 ms".into()));
@@ -357,7 +362,7 @@ pub async fn run(config: LoadConfig, allowlist: &Allowlist) -> Result<LoadReport
     let mut tasks = JoinSet::new();
     let mut rng = StdRng::seed_from_u64(config.seed);
     let mut streak = FailureStreak::new(MAX_CONSECUTIVE_FAILURES);
-    let mut samples = Vec::with_capacity(planned as usize);
+    let mut samples = Vec::with_capacity(planned.min(100_000) as usize);
     let mut aborted: Option<String> = None;
     let mut sent = 0u64;
     let start = Instant::now();
