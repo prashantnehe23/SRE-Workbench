@@ -83,6 +83,44 @@ fn decide_blocking(
     Ok(state_json(&run_id, &state))
 }
 
+/// `startStage`: the gate is real (R4): a stage whose predecessor is not approved is a 409
+/// `stage_blocked`. Running a stage over HTTP is not built yet, so a stage that is allowed to start
+/// is answered 501, after the gate has said yes.
+pub async fn start(
+    State(workspace): State<Arc<dyn Workspace>>,
+    Path((project_id, stage)): Path<(String, String)>,
+) -> Response {
+    let work = move || -> Result<Value, Box<ApiError>> {
+        let stage = parse_stage(&stage).ok_or_else(|| {
+            ApiError::invalid_request(
+                "unknown stage",
+                &[("stage", format!("`{stage}` is not one of the nine stages"))],
+            )
+        })?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let (gate, run_id, _) = workspace
+            .project_gate_for_journey(&project_id, now)
+            .map_err(workspace_error)?;
+        gate.engine()
+            .ensure_can_start(&run_id, stage)
+            .map_err(|e| match e {
+                StageError::Blocked { .. } => {
+                    Box::new(ApiError::conflict("stage_blocked", e.to_string()))
+                }
+                StageError::NotFound { .. } => Box::new(ApiError::not_found(e.to_string())),
+                _ => Box::new(ApiError::internal()),
+            })?;
+        Err(Box::new(ApiError::not_implemented("startStage")))
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(body)) => (StatusCode::ACCEPTED, Json(body)).into_response(),
+        Ok(Err(error)) => (*error).into_response(),
+        Err(_) => ApiError::internal().into_response(),
+    }
+}
+
 fn parse_decision(verdict: Verdict, body: &[u8]) -> Result<Decision, Box<ApiError>> {
     let invalid =
         |issues: &[(&str, String)]| ApiError::invalid_request("the decision is not valid", issues);

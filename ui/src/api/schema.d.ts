@@ -140,7 +140,7 @@ export interface paths {
         put?: never;
         /**
          * Start (or resume) a stage
-         * @description Returns 409 `stage_blocked` if the previous stage is not approved (R4), and 409
+         * @description Returns 409 `stage_blocked` if the previous stage is not approved (R4). Running a stage over HTTP is not built yet: a stage that is allowed to start still answers 501 `not_implemented`. 409
          *     `illegal_transition` if the stage cannot start from its current state. A stage that stopped
          *     at its cost cap resumes after the cap is raised (see `updateRun`). The optional body carries
          *     the inputs a stage needs, such as the repository path for the code stage. Calling start

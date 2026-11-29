@@ -121,6 +121,8 @@ pub enum StageError {
     BadOutput { reason: String },
     /// A simulated crash (tests only).
     Crashed(CrashPoint),
+    /// The stage before it is not approved (R4), so it may not start.
+    Blocked { stage: Stage, previous: Stage },
     /// More output was offered to a stage that is not running.
     NotRunning { stage: Stage, status: StageStatus },
 }
@@ -157,6 +159,13 @@ impl fmt::Display for StageError {
             Self::Db { context, message } => write!(f, "stage store: {context}: {message}"),
             Self::BadOutput { reason } => write!(f, "invalid stage output: {reason}"),
             Self::Crashed(p) => write!(f, "simulated crash at {p:?}"),
+            Self::Blocked { stage, previous } => write!(
+                f,
+                "stage {} cannot start: stage {} is not approved yet. A named person must approve {} first",
+                stage_str(*stage),
+                stage_str(*previous),
+                stage_str(*previous)
+            ),
             Self::NotRunning { stage, status } => write!(
                 f,
                 "stage {} is {} and takes no more output; only a running stage can",
@@ -678,6 +687,22 @@ impl StageEngine {
             return Err(e.into());
         }
         Ok(())
+    }
+
+    /// Fail with [`StageError::Blocked`] unless the stage before `stage` is `approved` (R4). The
+    /// first stage may always start. Call this before `start` where a person asks for a stage to run.
+    pub fn ensure_can_start(&self, run_id: &str, stage: Stage) -> Result<(), StageError> {
+        let Some(index) = ORDER.iter().position(|s| *s == stage) else {
+            return Ok(());
+        };
+        let Some(previous) = index.checked_sub(1).map(|i| ORDER[i]) else {
+            return Ok(());
+        };
+        if self.status(run_id, previous)?.status == StageStatus::Approved {
+            Ok(())
+        } else {
+            Err(StageError::Blocked { stage, previous })
+        }
     }
 
     /// `awaiting_approval` to `approved`.

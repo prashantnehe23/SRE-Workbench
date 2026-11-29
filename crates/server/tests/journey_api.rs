@@ -441,3 +441,111 @@ fn env_models_choose_the_provider_and_model_they_are_told_to() {
         (ProviderId::Mistral, "mistral-large-latest".to_owned())
     );
 }
+
+// ---- S1.2: approve the journey ----
+
+#[tokio::test]
+async fn the_journey_approval_records_who_in_what_role_when_and_why() {
+    let f = fx(true);
+    let p = project(&f.app).await;
+    call(
+        &f.app,
+        "PUT",
+        &format!("/api/projects/{p}/journey"),
+        Some(description()),
+    )
+    .await;
+    let (s, st) = call(
+        &f.app,
+        "POST",
+        &format!("/api/projects/{p}/stages/journey/approve"),
+        Some(json!({"approver_name": "Sam Ortiz", "approver_role": "business", "comment": "Matches the checkout flow."})),
+    )
+    .await;
+    assert_eq!(
+        (s, st["status"].as_str()),
+        (StatusCode::OK, Some("approved"))
+    );
+    let c = rusqlite::Connection::open(f._dir.path().join("workbench.db")).unwrap();
+    let row: (String, String, Option<String>, String, i64) = c
+        .query_row(
+            "SELECT approver_name, approver_role, comment, decision, decided_at FROM approvals",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(row.0, "Sam Ortiz");
+    assert_eq!(row.1, "business");
+    assert_eq!(row.2.as_deref(), Some("Matches the checkout flow."));
+    assert_eq!(row.3, "approved");
+    assert!(row.4 > 0, "a timestamp is recorded");
+    // A name is required.
+    let (s, _) = call(
+        &f.app,
+        "POST",
+        &format!("/api/projects/{p}/stages/journey/approve"),
+        Some(json!({"approver_name": " ", "approver_role": "sre"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn stage_two_cannot_start_until_the_journey_is_approved() {
+    let f = fx(true);
+    let p = project(&f.app).await;
+    let start = format!("/api/projects/{p}/stages/topology/start");
+    // Before anything: blocked, with a message that says what to do.
+    let (s, e) = call(&f.app, "POST", &start, None).await;
+    assert_eq!(
+        (s, e["code"].as_str()),
+        (StatusCode::CONFLICT, Some("stage_blocked"))
+    );
+    let m = e["message"].as_str().unwrap();
+    assert!(m.contains("journey") && m.contains("approve"), "{m}");
+    // Described but not approved: still blocked.
+    call(
+        &f.app,
+        "PUT",
+        &format!("/api/projects/{p}/journey"),
+        Some(description()),
+    )
+    .await;
+    assert_eq!(
+        call(&f.app, "POST", &start, None).await.0,
+        StatusCode::CONFLICT
+    );
+    // Approved: the gate opens (running a stage over HTTP is not built, so 501, not 409).
+    call(
+        &f.app,
+        "POST",
+        &format!("/api/projects/{p}/stages/journey/approve"),
+        Some(json!({"approver_name": "Sam", "approver_role": "sre"})),
+    )
+    .await;
+    let (s, e) = call(&f.app, "POST", &start, None).await;
+    assert_eq!(
+        (s, e["code"].as_str()),
+        (StatusCode::NOT_IMPLEMENTED, Some("not_implemented"))
+    );
+    // The stage after it is still blocked.
+    let (s, _) = call(
+        &f.app,
+        "POST",
+        &format!("/api/projects/{p}/stages/code/start"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(
+        call(
+            &f.app,
+            "POST",
+            "/api/projects/nope/stages/topology/start",
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+}

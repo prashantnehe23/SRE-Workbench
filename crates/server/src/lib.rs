@@ -144,6 +144,7 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
         let router = by_path.remove(route.path).unwrap_or_default();
         let method = filter(route.method);
         let router = match operation_id {
+            "startStage" => router.on(method, stages::start),
             "approveStage" => router.on(method, stages::approve),
             "rejectStage" => router.on(method, stages::reject),
             "getTopology" => router.on(method, topology::get),
