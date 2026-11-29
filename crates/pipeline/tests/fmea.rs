@@ -974,3 +974,63 @@ fn the_reviewer_s_name_is_redacted_in_the_fact_and_the_audit_log() {
         .unwrap();
     assert_eq!(leaked, 0);
 }
+
+#[test]
+fn the_audit_row_holds_the_scores_before_and_after_the_edit() {
+    let (w, target) = staged();
+    let before = modes(&w)
+        .into_iter()
+        .find(|(f, _)| f.id.as_str() == target)
+        .unwrap()
+        .0;
+    edit(&w, &target, scores(None, Some(9), None), "Alex Rivera").unwrap();
+    let (b, a): (String, String) = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT before_json, after_json FROM audit_log WHERE action = 'edit_failure_mode_scores' AND object = ?1",
+            [&target],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let (b, a): (Value, Value) = (
+        serde_json::from_str(&b).unwrap(),
+        serde_json::from_str(&a).unwrap(),
+    );
+    assert_eq!(b["occurrence"], i64::from(before.occurrence.get()));
+    assert_eq!(a["occurrence"], 9);
+    assert_eq!(b["score_sources"]["occurrence"], "rule");
+    assert_eq!(a["score_sources"]["occurrence"], "human");
+}
+
+#[test]
+fn a_failure_mode_the_stage_did_not_write_cannot_be_edited() {
+    let (w, _) = staged();
+    // A live failure mode that is not in this stage's output (for example from another run).
+    let fid = id("failure_mode:elsewhere");
+    let ev = id("evidence:code:journey");
+    let fm = FailureMode {
+        id: fid.clone(),
+        component_id: id("component:web.handler.Buy"),
+        catalogue_id: None,
+        name: "x".into(),
+        effect: "e".into(),
+        cause: "c".into(),
+        tenet: sre_core::Tenet::Availability,
+        severity: Score::new(5).unwrap(),
+        occurrence: Score::new(5).unwrap(),
+        detection: Score::new(5).unwrap(),
+        score_sources: sre_core::ScoreSources {
+            severity: ScoreSource::Model,
+            occurrence: ScoreSource::Model,
+            detection: ScoreSource::Model,
+        },
+        rationale: None,
+        envelope: env(Source::Llm, ev.as_str(), Stage::Fmea),
+    };
+    w.put_node(
+        NodeRecord::new(NodeKind::FailureMode, &fid, &fm).unwrap(),
+        Status::Proposed,
+    );
+    let err = edit(&w, fid.as_str(), scores(Some(9), None, None), "A").unwrap_err();
+    assert!(matches!(err, FmeaError::NotFound(_)), "{err}");
+}
