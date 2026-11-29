@@ -4,6 +4,7 @@ import type { Project, StageState } from "./api/types";
 import { type Load, asApiError, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
+import { FmeaScreen } from "./fmea/FmeaScreen";
 import { ServiceViewScreen } from "./serviceview/ServiceViewScreen";
 import { JourneyView } from "./journey/JourneyView";
 import { ComponentsView } from "./components/ComponentsView";
@@ -183,6 +184,13 @@ export default function App() {
               api={api}
               projectId={route.projectId}
               canEdit={stages.state === "ready" && stages.value.find((s) => s.stage === "journey")?.status === "awaiting_approval"}
+              onChanged={() => setStagesVersion((v) => v + 1)}
+            />
+          ) : route.stage === "fmea" && route.projectId ? (
+            <FmeaScreen
+              api={api}
+              projectId={route.projectId}
+              stageStatus={stages.state === "ready" ? stages.value.find((s) => s.stage === "fmea")?.status : undefined}
               onChanged={() => setStagesVersion((v) => v + 1)}
             />
           ) : route.stage === "service_view" && route.projectId ? (

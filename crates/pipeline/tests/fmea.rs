@@ -803,3 +803,174 @@ fn what_the_model_writes_is_redacted_and_the_prompt_is_data() {
         envelope: env(Source::Code, "e", Stage::Code),
     },);
 }
+
+// ---- S6.3: a person edits the scores ----
+
+use pipeline::fmea::{ScoreEdit, edit_scores};
+
+fn edit(
+    w: &World,
+    fm_id: &str,
+    e: ScoreEdit,
+    actor: &str,
+) -> Result<pipeline::fmea::EditedFailureMode, FmeaError> {
+    edit_scores(
+        &w.engine,
+        "run1",
+        &id(fm_id),
+        &e,
+        actor,
+        &Redactor::standard(),
+        Some(&FakeCode),
+        NOW + 9,
+    )
+}
+
+fn staged() -> (World, String) {
+    let w = world();
+    add_components(&w);
+    let model = Model::new(all_modes_for_everything);
+    let (tally, red) = (ValidityTally::default(), Redactor::standard());
+    run_fmea_stage(&run(&w, &model, &tally, &red)).unwrap();
+    let target = modes(&w)
+        .into_iter()
+        .find(|(f, _)| f.catalogue_id.as_deref() == Some("sync_call.timeout"))
+        .unwrap()
+        .0
+        .id
+        .as_str()
+        .to_owned();
+    (w, target)
+}
+
+fn scores(sev: Option<u8>, occ: Option<u8>, det: Option<u8>) -> ScoreEdit {
+    ScoreEdit {
+        severity: sev,
+        occurrence: occ,
+        detection: det,
+    }
+}
+
+#[test]
+fn an_edit_makes_the_changed_scores_human_leaves_the_others_and_is_audited() {
+    let (w, target) = staged();
+    let before = modes(&w)
+        .into_iter()
+        .find(|(f, _)| f.id.as_str() == target)
+        .unwrap()
+        .0;
+    let out = edit(&w, &target, scores(None, Some(9), None), "Alex Rivera").unwrap();
+    let f: FailureMode = serde_json::from_value(out.node.body.clone()).unwrap();
+    assert_eq!(f.occurrence.get(), 9);
+    assert_eq!(f.score_sources.occurrence, ScoreSource::Human);
+    assert_eq!(
+        f.severity, before.severity,
+        "an unedited score is unchanged"
+    );
+    assert_eq!(f.score_sources.severity, before.score_sources.severity);
+    assert_eq!(f.score_sources.detection, before.score_sources.detection);
+    assert_eq!(
+        (f.envelope.source, f.envelope.confidence.get()),
+        (Source::Human, 1.0)
+    );
+    assert!(f.rationale.unwrap().contains("Alex Rivera"));
+    // The same evidence still holds, so the validator verifies it again (R2).
+    assert!(out.unverified.is_none(), "{:?}", out.unverified);
+    assert_eq!(out.node.status, Status::Verified);
+    let n: i64 = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE actor = 'Alex Rivera' AND action = 'edit_failure_mode_scores' AND object = ?1",
+            [&target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn a_person_may_score_below_a_rule_minimum_because_people_decide() {
+    let (w, target) = staged();
+    let out = edit(&w, &target, scores(Some(3), None, None), "A").unwrap();
+    let f: FailureMode = serde_json::from_value(out.node.body).unwrap();
+    assert_eq!(
+        (f.severity.get(), f.score_sources.severity),
+        (3, ScoreSource::Human)
+    );
+}
+
+#[test]
+fn bad_edits_are_refused_and_change_nothing() {
+    let (w, target) = staged();
+    let before = modes(&w)
+        .into_iter()
+        .find(|(f, _)| f.id.as_str() == target)
+        .unwrap()
+        .0;
+    for (e, who) in [
+        (scores(Some(0), None, None), "A"),
+        (scores(None, Some(11), None), "A"),
+        (scores(None, None, None), "A"),
+        (scores(Some(5), None, None), " "),
+    ] {
+        let err = edit(&w, &target, e, who).unwrap_err();
+        assert!(matches!(err, FmeaError::Invalid(_)), "{err}");
+    }
+    let err = edit(&w, "failure_mode:nope", scores(Some(5), None, None), "A").unwrap_err();
+    assert!(matches!(err, FmeaError::NotFound(_)), "{err}");
+    let after = modes(&w)
+        .into_iter()
+        .find(|(f, _)| f.id.as_str() == target)
+        .unwrap()
+        .0;
+    assert_eq!(before, after);
+}
+
+#[test]
+fn scores_cannot_be_edited_unless_the_stage_awaits_approval() {
+    let (w, target) = staged();
+    w.engine.approve("run1", Stage::Fmea, NOW + 5).unwrap();
+    let err = edit(&w, &target, scores(Some(5), None, None), "A").unwrap_err();
+    assert!(matches!(err, FmeaError::NotEditable(_)), "{err}");
+}
+
+#[test]
+fn without_the_code_the_edited_failure_mode_stays_proposed_and_says_why() {
+    let (w, target) = staged();
+    let out = edit_scores(
+        &w.engine,
+        "run1",
+        &id(&target),
+        &scores(Some(5), None, None),
+        "A",
+        &Redactor::standard(),
+        None,
+        NOW + 9,
+    )
+    .unwrap();
+    assert_eq!(out.node.status, Status::Proposed);
+    assert!(out.unverified.unwrap().contains("could not be checked"));
+}
+
+#[test]
+fn the_reviewer_s_name_is_redacted_in_the_fact_and_the_audit_log() {
+    let (w, target) = staged();
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let out = edit(
+        &w,
+        &target,
+        scores(Some(5), None, None),
+        &format!("me {key}"),
+    )
+    .unwrap();
+    assert!(!out.node.body.to_string().contains(key));
+    let leaked: i64 = Connection::open(w.dir.path().join("w.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE actor LIKE ?1 OR after_json LIKE ?1 OR before_json LIKE ?1",
+            [format!("%{key}%")],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+}

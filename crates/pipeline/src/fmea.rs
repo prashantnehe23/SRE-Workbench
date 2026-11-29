@@ -60,12 +60,24 @@ pub enum FmeaError {
     /// A component's answer did not validate even after the repair, or its call failed (R11).
     InvalidOutput(Vec<(String, String)>),
     Skill(String),
+    /// An edit is not acceptable (a score outside 1 to 10, nothing to change, no name).
+    Invalid(String),
+    /// The FMEA stage is not awaiting approval, so scores cannot be edited.
+    NotEditable(StageStatus),
+    NotFound(String),
 }
 
 impl fmt::Display for FmeaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config(m) => write!(f, "fmea config: {m}"),
+            Self::Invalid(m) => write!(f, "{m}"),
+            Self::NotEditable(s) => write!(
+                f,
+                "the FMEA stage is {}, not awaiting approval, so scores cannot be edited",
+                s.as_str()
+            ),
+            Self::NotFound(id) => write!(f, "failure mode `{id}` does not exist"),
             Self::Context(e) => write!(f, "{e}"),
             Self::Graph(m) | Self::Query(m) | Self::Skill(m) => write!(f, "{m}"),
             Self::Stage(e) => write!(f, "{e}"),
@@ -794,4 +806,156 @@ pub fn run_fmea_stage(cfg: &FmeaRun<'_>) -> Result<FmeaReport, FmeaError> {
             }
         }
     }
+}
+
+/// What a person changed: only the scores present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScoreEdit {
+    pub severity: Option<u8>,
+    pub occurrence: Option<u8>,
+    pub detection: Option<u8>,
+}
+
+/// The result of an edit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditedFailureMode {
+    pub node: NodeRecord,
+    /// `None` if the validator verified it again; otherwise why it is still `proposed`.
+    pub unverified: Option<String>,
+}
+
+/// Edit the scores of one failure mode (S6.3). The edited scores become `human`, as does the fact
+/// (confidence 1.0); the others keep their source. A person may score below a rule's minimum:
+/// people decide. Only while the stage awaits approval, audited before the change, and the fact is
+/// checked by the validator again, so a person's edit is `verified` only if its evidence holds (R2).
+#[allow(clippy::too_many_arguments)]
+pub fn edit_scores(
+    engine: &StageEngine,
+    run_id: &str,
+    failure_mode: &Id,
+    edit: &ScoreEdit,
+    actor: &str,
+    redactor: &Redactor,
+    code: Option<&dyn CodeSource>,
+    now: i64,
+) -> Result<EditedFailureMode, FmeaError> {
+    let actor: String = redactor
+        .redact(actor.trim())
+        .trim()
+        .chars()
+        .take(100)
+        .collect();
+    if actor.is_empty() {
+        return Err(FmeaError::Invalid(
+            "the person editing must be named, in at most 100 characters".into(),
+        ));
+    }
+    let score = |v: Option<u8>, what: &str| -> Result<Option<Score>, FmeaError> {
+        v.map(|n| {
+            Score::new(n).map_err(|_| {
+                FmeaError::Invalid(format!("{what} must be a whole number from 1 to 10"))
+            })
+        })
+        .transpose()
+    };
+    let (sev, occ, det) = (
+        score(edit.severity, "severity")?,
+        score(edit.occurrence, "occurrence")?,
+        score(edit.detection, "detection")?,
+    );
+    if sev.is_none() && occ.is_none() && det.is_none() {
+        return Err(FmeaError::Invalid("there is no score to change".into()));
+    }
+    let _guard = engine.change_guard()?;
+    let status = engine.status(run_id, Stage::Fmea)?.status;
+    if status != StageStatus::AwaitingApproval {
+        return Err(FmeaError::NotEditable(status));
+    }
+    let old = engine
+        .graph()
+        .get_node(failure_mode)
+        .map_err(|e| FmeaError::Graph(e.to_string()))?
+        .filter(|n| n.kind == NodeKind::FailureMode && n.status != Status::Rejected)
+        .ok_or_else(|| FmeaError::NotFound(failure_mode.as_str().to_owned()))?;
+    let listed = engine
+        .intent_keys(run_id, Stage::Fmea)?
+        .iter()
+        .any(|k| matches!(k, graph::FactKey::Node(id) if id == failure_mode));
+    if !listed {
+        return Err(FmeaError::NotFound(failure_mode.as_str().to_owned()));
+    }
+    let mut fm: FailureMode = serde_json::from_value(old.body.clone())
+        .map_err(|e| FmeaError::Graph(format!("the failure mode is unreadable: {e}")))?;
+    if let Some(s) = sev {
+        fm.severity = s;
+        fm.score_sources.severity = ScoreSource::Human;
+    }
+    if let Some(o) = occ {
+        fm.occurrence = o;
+        fm.score_sources.occurrence = ScoreSource::Human;
+    }
+    if let Some(d) = det {
+        fm.detection = d;
+        fm.score_sources.detection = ScoreSource::Human;
+    }
+    let note = format!("Scores edited by {actor}.");
+    fm.rationale = Some(match fm.rationale.take() {
+        Some(r) if !r.is_empty() => format!("{r} {note}"),
+        _ => note,
+    });
+    let mut envelope = FactEnvelope::new(
+        Source::Human,
+        Confidence::new(1.0).map_err(|e| FmeaError::Invalid(e.to_string()))?,
+        fm.envelope.evidence_ref.clone(),
+        Stage::Fmea,
+        Timestamp(now),
+    );
+    if let Some(c) = &fm.envelope.commit {
+        envelope = envelope.with_commit(c);
+    }
+    fm.envelope = envelope;
+    let node = NodeRecord::new(NodeKind::FailureMode, failure_mode, &fm)
+        .map_err(|e| FmeaError::Graph(e.to_string()))?;
+    {
+        let conn = engine.conn()?;
+        conn.execute(
+            "INSERT INTO audit_log (actor, action, object, before_json, after_json, at) VALUES (?1, 'edit_failure_mode_scores', ?2, ?3, ?4, ?5)",
+            rusqlite::params![actor, failure_mode.as_str(), old.body.to_string(), node.body.to_string(), now],
+        )
+        .map_err(crate::stage::db("audit score edit"))?;
+    }
+    // Written `proposed`: only the validator makes it `verified` (R2).
+    engine
+        .graph()
+        .upsert_node(&node)
+        .map_err(|e| FmeaError::Graph(e.to_string()))?;
+    let key = graph::FactKey::Node(failure_mode.clone());
+    let unverified = match code {
+        None => Some(
+            "no repository is registered for this project, so the cited code could not be checked"
+                .to_owned(),
+        ),
+        Some(code) => {
+            match crate::validator::Validator::new(engine.graph().as_ref(), code, engine)
+                .validate(&key)
+                .map_err(|e| FmeaError::Graph(e.to_string()))?
+                .verdict
+            {
+                crate::validator::Verdict::Verified => None,
+                crate::validator::Verdict::Unverified { reason } => Some(reason),
+                crate::validator::Verdict::Skipped { status } => {
+                    Some(format!("not checked: it is {status:?}"))
+                }
+            }
+        }
+    };
+    let stored = engine
+        .graph()
+        .get_node(failure_mode)
+        .map_err(|e| FmeaError::Graph(e.to_string()))?
+        .ok_or_else(|| FmeaError::NotFound(failure_mode.as_str().to_owned()))?;
+    Ok(EditedFailureMode {
+        node: stored,
+        unverified,
+    })
 }

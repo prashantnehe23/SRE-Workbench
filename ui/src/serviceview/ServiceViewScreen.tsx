@@ -4,6 +4,7 @@ import type { ApiError, CriticalityLabel, ServiceCriticality, ServiceViewData, S
 import { statusLabel } from "../components/model";
 import { asApiError, ok, useLoad } from "../load";
 import { drawGraph } from "../topology/graph";
+import { Approve } from "../stages/Approve";
 import { INPUT_TEXT, labelLine, LABEL_TEXT, score, toElements } from "./model";
 
 function Problem({ error }: { error: ApiError }) {
@@ -104,60 +105,6 @@ function OverrideForm({
       </button>
       <button type="button" onClick={() => setOpen(false)}>
         Cancel
-      </button>
-      {error && <Problem error={error} />}
-    </form>
-  );
-}
-
-/** The approval gate (R4): a named person approves the stage, which approves its overrides. */
-function Approve({ api, projectId, onDone }: { api: ApiClient; projectId: string; onDone: () => void }) {
-  const [name, setName] = useState("");
-  const [role, setRole] = useState<"sre" | "development" | "business">("sre");
-  const [comment, setComment] = useState("");
-  const [error, setError] = useState<ApiError | null>(null);
-  const approve = async () => {
-    setError(null);
-    try {
-      await ok(
-        api.POST("/api/projects/{projectId}/stages/{stage}/approve", {
-          params: { path: { projectId, stage: "service_view" } },
-          body: { approver_name: name, approver_role: role, comment: comment.trim() || null },
-        }),
-      );
-      onDone();
-    } catch (e) {
-      setError(asApiError(e, "The stage could not be approved."));
-    }
-  };
-  return (
-    <form
-      aria-label="Approve the service view"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void approve();
-      }}
-    >
-      <h3>Approve</h3>
-      <p className="muted">Approving makes this ranking, with your overrides, what the next stage works from.</p>
-      <label>
-        Approver name
-        <input value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label>
-        Role
-        <select value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-          <option value="sre">SRE</option>
-          <option value="development">Development</option>
-          <option value="business">Business</option>
-        </select>
-      </label>
-      <label>
-        Comment (optional)
-        <input value={comment} onChange={(e) => setComment(e.target.value)} />
-      </label>
-      <button type="submit" disabled={!name.trim()}>
-        Approve service view
       </button>
       {error && <Problem error={error} />}
     </form>
@@ -286,7 +233,14 @@ function Loaded({
       ) : stageStatus === "approved" ? (
         <p className="muted">Approved. The labels are fixed.</p>
       ) : stageStatus === "awaiting_approval" ? (
-        <Approve api={api} projectId={projectId} onDone={onChanged} />
+        <Approve
+          api={api}
+          projectId={projectId}
+          stage="service_view"
+          label="service view"
+          consequence="Approving makes this ranking, with your overrides, what the next stage works from."
+          onDone={onChanged}
+        />
       ) : null}
     </>
   );

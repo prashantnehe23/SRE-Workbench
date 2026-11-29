@@ -4,6 +4,7 @@
 
 mod components;
 mod error;
+mod fmea;
 mod guard;
 mod journey;
 pub mod logging;
@@ -145,6 +146,8 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
         let router = by_path.remove(route.path).unwrap_or_default();
         let method = filter(route.method);
         let router = match operation_id {
+            "getFmea" => router.on(method, fmea::get),
+            "updateFmeaScores" => router.on(method, fmea::update_scores),
             "getServiceView" => router.on(method, service_view::get),
             "overrideServiceLabel" => router.on(method, service_view::override_label),
             "startStage" => router.on(method, stages::start),

@@ -131,6 +131,9 @@ pub async fn start(
                 .map_err(|_| Box::new(ApiError::internal()))?;
             return Ok(state_json(&run_id, &state));
         }
+        if stage == sre_core::Stage::Fmea {
+            return start_fmea(workspace.as_ref(), &project_id, &gate, &run_id, now);
+        }
         Err(Box::new(ApiError::not_implemented("startStage")))
     };
     match tokio::task::spawn_blocking(work).await {
@@ -138,6 +141,82 @@ pub async fn start(
         Ok(Err(error)) => (*error).into_response(),
         Err(_) => ApiError::internal().into_response(),
     }
+}
+
+/// Run the FMEA stage: it asks the model, so it needs one (503 otherwise). Without a registered
+/// repository nothing it cites can be checked, so its failure modes stay `proposed`.
+fn start_fmea(
+    workspace: &dyn Workspace,
+    project_id: &str,
+    gate: &pipeline::gate::Gate,
+    run_id: &str,
+    now: i64,
+) -> Result<Value, Box<ApiError>> {
+    use pipeline::fmea::{FmeaConfig, FmeaRun, run_fmea_stage};
+    let not_configured = |m: String| {
+        Box::new(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "model_not_configured",
+            m,
+            Value::Null,
+        ))
+    };
+    let models = workspace.models().ok_or_else(|| {
+        not_configured(
+            "no model is configured: set OPENAI_API_KEY or MISTRAL_API_KEY and restart the server"
+                .into(),
+        )
+    })?;
+    let engine = gate.engine_arc();
+    let model = models
+        .for_stage(engine, run_id, sre_core::Stage::Fmea)
+        .map_err(|e| not_configured(e.to_string()))?;
+    let journey = crate::journey::view(engine.graph().as_ref())?
+        .and_then(|v| v["journey"]["id"].as_str().map(str::to_owned))
+        .and_then(|id| sre_core::Id::new(id).ok())
+        .ok_or_else(|| Box::new(ApiError::not_found("no journey has been described yet")))?;
+    // The commit the code facts cite.
+    let commit = [sre_core::Status::Verified, sre_core::Status::Approved]
+        .into_iter()
+        .filter_map(|s| engine.graph().list_by_status(s).ok())
+        .flatten()
+        .find_map(|f| match f {
+            graph::StoredFact::Node(n) if n.kind == graph::NodeKind::Component => {
+                n.body["envelope"]["commit"].as_str().map(str::to_owned)
+            }
+            _ => None,
+        })
+        .unwrap_or_default();
+    let git = workspace
+        .project_repo(project_id)
+        .map_err(workspace_error)?
+        .map(pipeline::validator::GitSource::new);
+    let no_code = crate::fmea::NoCode;
+    let code: &dyn pipeline::validator::CodeSource = match &git {
+        Some(g) => g,
+        None => &no_code,
+    };
+    let redactor = models.redactor();
+    let tally = llm::structured::ValidityTally::default();
+    run_fmea_stage(&FmeaRun {
+        engine,
+        run_id,
+        journey: &journey,
+        provider: model.provider.as_ref(),
+        model: &model.model,
+        redactor: &redactor,
+        code,
+        commit: &commit,
+        now,
+        budget_tokens: pipeline::context::DEFAULT_BUDGET_TOKENS,
+        tally: &tally,
+        config: FmeaConfig::bundled().unwrap_or_default(),
+    })
+    .map_err(crate::fmea::failure)?;
+    let state = engine
+        .status(run_id, sre_core::Stage::Fmea)
+        .map_err(|_| Box::new(ApiError::internal()))?;
+    Ok(state_json(run_id, &state))
 }
 
 fn parse_decision(verdict: Verdict, body: &[u8]) -> Result<Decision, Box<ApiError>> {

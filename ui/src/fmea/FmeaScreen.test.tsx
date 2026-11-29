@@ -1,0 +1,189 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import App from "../App";
+import type { FmeaRow } from "../api/types";
+import { errorExample, example, mockApi } from "../test-support/contract";
+import { sortRows } from "./model";
+
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** The contract's row, three times with different scores and components. */
+function rows(): Json[] {
+  const base = (example("getFmea") as Json).rows[0] as Json;
+  const make = (id: string, component: string, name: string, s: number, o: number, d: number, tenet: string, sources: Json): Json => {
+    const r: Json = structuredClone(base);
+    r.failure_mode.id = id;
+    r.failure_mode.name = name;
+    r.failure_mode.body.id = id;
+    r.failure_mode.body.name = name;
+    r.failure_mode.body.envelope.status = "verified";
+    r.component_id = component;
+    r.severity = s;
+    r.occurrence = o;
+    r.detection = d;
+    r.rpn = s * o * d;
+    r.tenet = tenet;
+    r.score_sources = sources;
+    r.rationale = `Because of ${name}.`;
+    r.evidence = [`src/${name}.go:1-3`];
+    return r;
+  };
+  return [
+    make("failure_mode:a", "component:web.call.api", "Alpha", 9, 6, 8, "latency", { severity: "rule", occurrence: "rule", detection: "model" }),
+    make("failure_mode:b", "component:db.handler", "Bravo", 8, 5, 3, "availability", { severity: "rule", occurrence: "model", detection: "model" }),
+    make("failure_mode:c", "component:cart.call.x", "Charlie", 10, 2, 2, "correctness", { severity: "human", occurrence: "model", detection: "model" }),
+  ];
+}
+
+function api(opts: { status?: string; start?: { status: number; body: unknown } } = {}) {
+  let current = rows().sort((a, b) => b.rpn - a.rpn);
+  let status = opts.status ?? "awaiting_approval";
+  return mockApi((url, method) => {
+    const p = url.pathname;
+    if (p === "/api/projects")
+      return { status: 200, body: { projects: [{ id: "p1", name: "Demo", created_at: 1, contains_synthetic_data: false }] } };
+    if (p === "/api/projects/p1/stages") {
+      const list = example("listStages") as { stages: Json[] };
+      for (const s of list.stages) s.status = s.stage === "fmea" ? status : "approved";
+      return { status: 200, body: list };
+    }
+    if (p === "/api/projects/p1/fmea" && method === "GET") return { status: 200, body: { rows: current } };
+    if (p === "/api/projects/p1/fmea/failure_mode%3Ac" && method === "PATCH") {
+      current = structuredClone(current);
+      const r = current.find((x) => x.failure_mode.id === "failure_mode:c") as Json;
+      r.severity = 10;
+      r.occurrence = 10;
+      r.detection = 10;
+      r.rpn = 1000;
+      r.score_sources = { severity: "human", occurrence: "human", detection: "human" };
+      current.sort((a, b) => b.rpn - a.rpn);
+      return { status: 200, body: r };
+    }
+    if (p === "/api/projects/p1/stages/fmea/start" && method === "POST") {
+      if (opts.start && opts.start.status !== 202) return opts.start;
+      status = "awaiting_approval";
+      return { status: 202, body: { stage: "fmea", run_id: "r", status, failure_reason: null, updated_at: 1 } };
+    }
+    if (p === "/api/projects/p1/stages/fmea/approve" && method === "POST") {
+      status = "approved";
+      return { status: 200, body: { stage: "fmea", run_id: "r", status, failure_reason: null, updated_at: 1 } };
+    }
+    return undefined;
+  });
+}
+
+const names = () =>
+  within(screen.getByRole("table", { name: "Failure modes" }))
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) => within(r).getAllByRole("cell")[1]?.textContent?.split("Verified")[0]?.split("cited")[0]?.trim().split(/\s/)[0]);
+
+beforeEach(() => window.history.replaceState({}, "", "/projects/p1/stages/fmea"));
+afterEach(cleanup);
+
+describe("sorting", () => {
+  it("orders by a column, numbers high to low first and words A to Z, keeping the server's order for ties", () => {
+    const r = rows() as unknown as FmeaRow[];
+    expect(sortRows(r, "rpn", "desc").map((x) => x.rpn)).toEqual([432, 120, 40]);
+    expect(sortRows(r, "severity", "desc").map((x) => x.severity)).toEqual([10, 9, 8]);
+    expect(sortRows(r, "component", "asc").map((x) => x.component_id)).toEqual(["component:cart.call.x", "component:db.handler", "component:web.call.api"]);
+    const tie = [r[0]!, { ...r[1]!, severity: r[0]!.severity }] as FmeaRow[];
+    expect(sortRows(tie, "severity", "desc").map((x) => x.failure_mode.id)).toEqual(["failure_mode:a", "failure_mode:b"]);
+  });
+});
+
+describe("FMEA screen", () => {
+  it("shows the table with every column, the RPN from the server and who set each score", async () => {
+    api();
+    render(<App />);
+    const table = await screen.findByRole("table", { name: "Failure modes" });
+    const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads.slice(0, 9)).toEqual(["Component", "Failure mode", "Effect", "S", "O", "D", "RPN", "Tenet", "Evidence"]);
+    const first = within(table).getAllByRole("row")[1] as HTMLElement;
+    expect(within(first).getByText("432")).toBeTruthy();
+    expect(within(first).getByText("web.call.api")).toBeTruthy();
+    expect(within(first).getByText("src/Alpha.go:1-3")).toBeTruthy();
+    expect(within(first).getAllByText("(rule)")).toHaveLength(2);
+    expect(within(first).getByText("(model)")).toBeTruthy();
+    expect(names()).toEqual(["Alpha", "Bravo", "Charlie"]);
+  });
+
+  it("sorts when a header is pressed and says which way", async () => {
+    api();
+    render(<App />);
+    await screen.findByRole("table", { name: "Failure modes" });
+    const rpn = screen.getByRole("columnheader", { name: "RPN" });
+    expect(rpn.getAttribute("aria-sort")).toBe("descending");
+    fireEvent.click(within(rpn).getByRole("button", { name: "RPN" }));
+    expect(rpn.getAttribute("aria-sort")).toBe("ascending");
+    expect(names()).toEqual(["Charlie", "Bravo", "Alpha"]);
+    fireEvent.click(screen.getByRole("button", { name: "Component" }));
+    expect(screen.getByRole("columnheader", { name: "Component" }).getAttribute("aria-sort")).toBe("ascending");
+    expect(names()).toEqual(["Charlie", "Bravo", "Alpha"]); // cart, db, web
+    fireEvent.click(screen.getByRole("button", { name: "S" }));
+    expect(names()).toEqual(["Charlie", "Alpha", "Bravo"]); // 10, 9, 8
+  });
+
+  it("lets a person edit the scores with their name, and the row moves", async () => {
+    const mock = api();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit scores of Charlie (cart.call.x)" }));
+    const form = screen.getByRole("form", { name: "Edit scores of Charlie (cart.call.x)" });
+    const save = within(form).getByRole("button", { name: "Save scores" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    for (const l of ["Severity", "Occurrence", "Detection"]) fireEvent.change(within(form).getByLabelText(l), { target: { value: "10" } });
+    fireEvent.change(within(form).getByLabelText("Your name"), { target: { value: "Alex" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(mock.calls).toContain("PATCH /api/projects/p1/fmea/failure_mode%3Ac"));
+    expect(mock.bodies.find((b) => b.call.startsWith("PATCH"))?.body).toEqual({ actor: "Alex", severity: 10, occurrence: 10, detection: 10 });
+    await waitFor(() => expect(names()[0]).toBe("Charlie"));
+    expect(screen.getByText("1000")).toBeTruthy();
+  });
+
+  it("offers no editing once approved", async () => {
+    api({ status: "approved" });
+    render(<App />);
+    await screen.findByRole("table", { name: "Failure modes" });
+    expect(screen.queryByRole("button", { name: /Edit scores/ })).toBeNull();
+    expect(screen.getByText(/Approved\. The scores are fixed/)).toBeTruthy();
+  });
+
+  it("approves with a named person, a role and an optional comment", async () => {
+    const mock = api();
+    render(<App />);
+    const form = await screen.findByRole("form", { name: "Approve the FMEA" });
+    const button = within(form).getByRole("button", { name: "Approve FMEA" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(within(form).getByLabelText("Approver name"), { target: { value: "Sam" } });
+    fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "development" } });
+    fireEvent.change(within(form).getByLabelText("Comment (optional)"), { target: { value: "Looks right" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(mock.calls).toContain("POST /api/projects/p1/stages/fmea/approve"));
+    expect(mock.bodies.find((b) => b.call.includes("/approve"))?.body).toEqual({
+      approver_name: "Sam",
+      approver_role: "development",
+      comment: "Looks right",
+    });
+    expect(await screen.findByText(/Approved\. The scores are fixed/)).toBeTruthy();
+  });
+
+  it("runs the stage when it has not run, and says what is missing when it cannot", async () => {
+    const mock = api({
+      status: "pending",
+      start: { status: 503, body: { ...errorExample(), code: "model_not_configured", message: "set OPENAI_API_KEY" } },
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run the FMEA" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("model_not_configured");
+    expect(alert.textContent).toContain("OPENAI_API_KEY");
+    expect(mock.calls).toContain("POST /api/projects/p1/stages/fmea/start");
+  });
+
+  it("starts the stage and then offers editing and approval", async () => {
+    api({ status: "pending" });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run the FMEA" }));
+    expect(await screen.findByRole("form", { name: "Approve the FMEA" })).toBeTruthy();
+  });
+});

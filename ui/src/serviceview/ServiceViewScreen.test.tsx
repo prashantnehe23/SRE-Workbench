@@ -110,7 +110,7 @@ describe("service view screen", () => {
     expect(within(rows[0]!).getByText("1.00")).toBeTruthy();
     expect(within(rows[1]!).getByText("0.35")).toBeTruthy();
     expect(screen.getByText(/Left out by configuration: flagd/)).toBeTruthy();
-    expect(drawn.elements).toHaveLength(1);
+    await waitFor(() => expect(drawn.elements).toHaveLength(1));
     expect(within(table).getAllByText(/Why/)).toHaveLength(2);
     expect(screen.getAllByText(/150 of 433 journey traces/).length).toBeGreaterThan(0);
   });

@@ -22,3 +22,5 @@ export type JourneyStep = Schemas["Step"];
 export type ServiceViewData = Schemas["ServiceView"];
 export type ServiceCriticality = Schemas["ServiceCriticality"];
 export type CriticalityLabel = Schemas["CriticalityLabel"];
+export type Fmea = Schemas["Fmea"];
+export type FmeaRow = Schemas["FmeaRow"];

@@ -1,0 +1,274 @@
+import { useState } from "react";
+import type { ApiClient } from "../api/client";
+import type { ApiError, Fmea, FmeaRow, StageStatus } from "../api/types";
+import { statusLabel } from "../components/model";
+import { asApiError, ok, useLoad } from "../load";
+import { Approve } from "../stages/Approve";
+import { componentName, type Direction, firstDirection, SOURCE_TEXT, type SortKey, sortRows } from "./model";
+
+function Problem({ error }: { error: ApiError }) {
+  return (
+    <p role="alert" className="problem">
+      <strong>{error.code}</strong>: {error.message}
+    </p>
+  );
+}
+
+const COLUMNS: { key: SortKey | null; label: string }[] = [
+  { key: "component", label: "Component" },
+  { key: "name", label: "Failure mode" },
+  { key: null, label: "Effect" },
+  { key: "severity", label: "S" },
+  { key: "occurrence", label: "O" },
+  { key: "detection", label: "D" },
+  { key: "rpn", label: "RPN" },
+  { key: "tenet", label: "Tenet" },
+  { key: null, label: "Evidence" },
+];
+
+function Edit({
+  api,
+  projectId,
+  row,
+  onDone,
+}: {
+  api: ApiClient;
+  projectId: string;
+  row: FmeaRow;
+  onDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [s, setS] = useState(String(row.severity));
+  const [o, setO] = useState(String(row.occurrence));
+  const [d, setD] = useState(String(row.detection));
+  const [actor, setActor] = useState("");
+  const [error, setError] = useState<ApiError | null>(null);
+  const name = row.failure_mode.name;
+  const save = async () => {
+    setError(null);
+    try {
+      await ok(
+        api.PATCH("/api/projects/{projectId}/fmea/{failureModeId}", {
+          params: { path: { projectId, failureModeId: row.failure_mode.id } },
+          body: { actor, severity: Number(s), occurrence: Number(o), detection: Number(d) },
+        }),
+      );
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      setError(asApiError(e, "The scores could not be saved."));
+    }
+  };
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)}>
+        Edit scores of {name} ({componentName(row.component_id)})
+      </button>
+    );
+  const field = (label: string, v: string, set: (x: string) => void) => (
+    <label>
+      {label}
+      <input type="number" min={1} max={10} step={1} value={v} onChange={(e) => set(e.target.value)} />
+    </label>
+  );
+  return (
+    <form
+      aria-label={`Edit scores of ${name} (${componentName(row.component_id)})`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      {field("Severity", s, setS)}
+      {field("Occurrence", o, setO)}
+      {field("Detection", d, setD)}
+      <label>
+        Your name
+        <input value={actor} onChange={(e) => setActor(e.target.value)} />
+      </label>
+      <p className="muted">1 is best and 10 is worst on each scale. You may score below a rule's minimum; the edit is recorded under your name.</p>
+      <button type="submit" disabled={!actor.trim()}>
+        Save scores
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+      {error && <Problem error={error} />}
+    </form>
+  );
+}
+
+function Score({ value, source }: { value: number; source: "rule" | "model" | "human" }) {
+  return (
+    <>
+      {value} <span className="muted">({SOURCE_TEXT[source]})</span>
+    </>
+  );
+}
+
+function Loaded({
+  api,
+  projectId,
+  fmea,
+  stageStatus,
+  onChanged,
+}: {
+  api: ApiClient;
+  projectId: string;
+  fmea: Fmea;
+  stageStatus: StageStatus | undefined;
+  onChanged: () => void;
+}) {
+  const [sort, setSort] = useState<{ key: SortKey; direction: Direction }>({ key: "rpn", direction: "desc" });
+  const [runError, setRunError] = useState<ApiError | null>(null);
+  const rows = sortRows(fmea.rows, sort.key, sort.direction);
+  const canEdit = stageStatus === "awaiting_approval";
+  const run = async () => {
+    setRunError(null);
+    try {
+      await ok(
+        api.POST("/api/projects/{projectId}/stages/{stage}/start", { params: { path: { projectId, stage: "fmea" } } }),
+      );
+      onChanged();
+    } catch (e) {
+      setRunError(asApiError(e, "The stage could not be started."));
+    }
+  };
+  const header = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, direction: s.direction === "asc" ? "desc" : "asc" } : { key, direction: firstDirection(key) }));
+  return (
+    <>
+      <p className="legend">
+        S is severity, O occurrence and D detection, each from 1 to 10 with 10 the worst (most severe, most likely, hardest to
+        detect). RPN is S × O × D, computed by the server. Beside each score: who set it — a <em>rule</em> from evidence, the{" "}
+        <em>model</em> with a rationale, or <em>you</em>.
+      </p>
+      {rows.length === 0 ? (
+        <p>No failure modes yet. They appear once the FMEA stage has run.</p>
+      ) : (
+        <table aria-label="Failure modes">
+          <thead>
+            <tr>
+              {COLUMNS.map((c) => (
+                <th
+                  key={c.label}
+                  scope="col"
+                  aria-sort={c.key && sort.key === c.key ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
+                >
+                  {c.key ? (
+                    <button type="button" onClick={() => header(c.key as SortKey)}>
+                      {c.label}
+                    </button>
+                  ) : (
+                    c.label
+                  )}
+                </th>
+              ))}
+              {canEdit && <th scope="col">Edit</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const env = r.failure_mode.body.envelope;
+              return (
+                <tr key={r.failure_mode.id}>
+                  <td>{componentName(r.component_id)}</td>
+                  <td>
+                    {r.failure_mode.name}
+                    <br />
+                    <span className="tag" data-status={env.status}>
+                      {statusLabel(env.status)}
+                    </span>
+                    {r.rationale && (
+                      <details>
+                        <summary>Why these scores</summary>
+                        <p>{r.rationale}</p>
+                        <p className="muted">Cause: {r.cause}</p>
+                      </details>
+                    )}
+                  </td>
+                  <td>{r.effect}</td>
+                  <td>
+                    <Score value={r.severity} source={r.score_sources.severity} />
+                  </td>
+                  <td>
+                    <Score value={r.occurrence} source={r.score_sources.occurrence} />
+                  </td>
+                  <td>
+                    <Score value={r.detection} source={r.score_sources.detection} />
+                  </td>
+                  <td>
+                    <strong>{r.rpn}</strong>
+                  </td>
+                  <td>{r.tenet}</td>
+                  <td>{r.evidence.join(", ")}</td>
+                  {canEdit && (
+                    <td>
+                      <Edit api={api} projectId={projectId} row={r} onDone={onChanged} />
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {stageStatus === "pending" || stageStatus === "failed" ? (
+        <p>
+          <button type="button" onClick={() => void run()}>
+            Run the FMEA
+          </button>{" "}
+          <span className="muted">Needs the service view approved and a model configured. It asks the model once per critical component.</span>
+          {runError && <Problem error={runError} />}
+        </p>
+      ) : stageStatus === "approved" ? (
+        <p className="muted">Approved. The scores are fixed.</p>
+      ) : stageStatus === "awaiting_approval" ? (
+        <Approve
+          api={api}
+          projectId={projectId}
+          stage="fmea"
+          label="FMEA"
+          consequence="Approving makes these failure modes and scores, with your edits, what the SLI stage works from."
+          onDone={onChanged}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function FmeaScreen({
+  api,
+  projectId,
+  stageStatus,
+  onChanged,
+}: {
+  api: ApiClient;
+  projectId: string;
+  stageStatus: StageStatus | undefined;
+  onChanged: () => void;
+}) {
+  const [version, setVersion] = useState(0);
+  const loaded = useLoad<Fmea>(`fmea:${projectId}:${version}`, () =>
+    ok(api.GET("/api/projects/{projectId}/fmea", { params: { path: { projectId } } })),
+  );
+  return (
+    <section aria-label="FMEA">
+      <h2>Failure modes and effects</h2>
+      {loaded.state === "loading" && <p>Loading the FMEA…</p>}
+      {loaded.state === "error" && <Problem error={loaded.error} />}
+      {loaded.state === "ready" && (
+        <Loaded
+          api={api}
+          projectId={projectId}
+          fmea={loaded.value}
+          stageStatus={stageStatus}
+          onChanged={() => {
+            setVersion((v) => v + 1);
+            onChanged();
+          }}
+        />
+      )}
+    </section>
+  );
+}
