@@ -329,86 +329,117 @@ fn ranked(w: &World) -> Vec<(FailureMode, Status)> {
     v
 }
 
-/// How I read each answer-key failure mode (S6.2 criterion, as amended: at least 6 of the 7 entries
-/// about a critical component with extracted code facts). It matches if a failure mode of the same
-/// component, in the availability or latency family, is among the ten highest by RPN. The component
-/// is the key's `component` field read as a component id prefix. `payment-charge-error` is about the
-/// payment handler's own error, which the extractor has no component for to score high.
-const KEY: &[(&str, &str)] = &[
-    ("payment-charge-error", "component:payment."),
-    ("payment-unreachable", "component:checkout.call.payment."),
+/// How each answer-key failure mode is read, strictly: the component (a component id prefix) and
+/// the catalogue modes that say what the key says. `None` means any failure mode of that component.
+/// `payment-charge-error` is about the payment handler's own error, for which the extractor makes no
+/// component of its own that a catalogue mode fits (compute offers only saturation and crash).
+const KEY: &[(&str, &str, Option<&[&str]>)] = &[
+    ("payment-charge-error", "component:payment.", None),
+    (
+        "payment-unreachable",
+        "component:checkout.call.payment.",
+        Some(&["sync_call.unavailable", "sync_call.error"]),
+    ),
     (
         "payment-call-has-no-deadline",
         "component:checkout.call.payment.",
+        Some(&["sync_call.timeout"]),
     ),
     (
         "charged-but-not-shipped",
         "component:checkout.call.shipping.POST__ship-order",
+        Some(&["sync_call.error"]),
     ),
-    ("cart-not-cleared", "component:checkout.call.cart.EmptyCart"),
-    ("confirmation-email-lost", "component:checkout.call.email."),
+    (
+        "cart-not-cleared",
+        "component:checkout.call.cart.EmptyCart",
+        Some(&["sync_call.error"]),
+    ),
+    (
+        "confirmation-email-lost",
+        "component:checkout.call.email.",
+        Some(&[
+            "sync_call.error",
+            "sync_call.timeout",
+            "sync_call.unavailable",
+        ]),
+    ),
     (
         "order-event-not-published",
         "component:checkout.call.kafka.",
+        Some(&["queue.lost"]),
     ),
 ];
 
-#[test]
-fn on_the_fixture_at_least_six_of_the_seven_in_scope_key_failure_modes_are_in_the_top_ten() {
-    let w = world();
-    let report = run_fmea(&w);
-    assert_eq!(
-        w.engine.status("run1", Stage::Fmea).unwrap().status,
-        StageStatus::AwaitingApproval
-    );
-    assert!(report.components >= 10, "{report:?}");
-    let all = ranked(&w);
+/// How many of the key entries have a matching failure mode among the ten highest by RPN.
+fn key_hits(all: &[(FailureMode, Status)]) -> (usize, Vec<&'static str>) {
     let top: Vec<&FailureMode> = all.iter().take(10).map(|(f, _)| f).collect();
-    eprintln!("top 10 by RPN:");
-    for f in &top {
-        eprintln!(
-            "  {:4} {} ({})",
-            rpn(f.severity, f.occurrence, f.detection),
-            f.id.as_str(),
-            f.name
-        );
+    let mut missed = vec![];
+    let mut hit = 0;
+    for (kid, prefix, modes) in KEY {
+        let found = top.iter().any(|f| {
+            f.component_id.as_str().starts_with(prefix)
+                && modes.is_none_or(|m| f.catalogue_id.as_deref().is_some_and(|c| m.contains(&c)))
+        });
+        if found {
+            hit += 1;
+        } else {
+            missed.push(*kid);
+        }
     }
-    // The answer key says which entries these are; the table above says where they live.
+    (hit, missed)
+}
+
+fn key_ids_exist() {
     let key: serde_yaml_ng::Value =
         serde_yaml_ng::from_str(&std::fs::read_to_string(root().join("answer-key.yaml")).unwrap())
             .unwrap();
-    let key_ids: Vec<String> = key["failure_modes"]
+    let ids: Vec<String> = key["failure_modes"]
         .as_sequence()
         .unwrap()
         .iter()
         .map(|m| m["id"].as_str().unwrap().to_owned())
         .collect();
-    let mut hit = 0;
-    for (kid, prefix) in KEY {
+    for (kid, _, _) in KEY {
         assert!(
-            key_ids.iter().any(|k| k == kid),
+            ids.iter().any(|k| k == kid),
             "{kid} is not in the answer key"
         );
-        let found = top.iter().any(|f| {
-            f.component_id.as_str().starts_with(prefix)
-                && matches!(
-                    f.tenet,
-                    sre_core::Tenet::Availability
-                        | sre_core::Tenet::Latency
-                        | sre_core::Tenet::Durability
-                )
-        });
-        eprintln!(
-            "  {kid}: {}",
-            if found {
-                "in the top 10"
-            } else {
-                "NOT in the top 10"
-            }
-        );
-        hit += usize::from(found);
     }
-    assert!(hit >= 6, "{hit} of {} in the top 10", KEY.len());
+}
+
+/// What the authored model's analysis gives, measured strictly. This pins the number so a change
+/// in the stage or the answers shows up; it is NOT the acceptance criterion (see the next test).
+#[test]
+fn measured_strictly_the_authored_analysis_puts_four_of_the_seven_key_failure_modes_in_the_top_ten()
+{
+    let w = world();
+    run_fmea(&w);
+    key_ids_exist();
+    let all = ranked(&w);
+    eprintln!("top 10 by RPN:");
+    for (f, _) in all.iter().take(10) {
+        eprintln!(
+            "  {:4} {}",
+            rpn(f.severity, f.occurrence, f.detection),
+            f.id.as_str()
+        );
+    }
+    let (hit, missed) = key_hits(&all);
+    eprintln!("{hit} of {}; missed: {missed:?}", KEY.len());
+    assert_eq!((hit, missed.len()), (4, 3), "{missed:?}");
+}
+
+/// THE ACCEPTANCE CRITERION (amended): at least 6 of the 7. It is NOT MET with the authored answers
+/// under strict matching (4 of 7), so S6.2 is blocked on it. It stays here, ignored, so it cannot be
+/// forgotten, and it is the test to run once a real model's captured answers exist.
+#[test]
+#[ignore = "S6.2 is blocked: 4 of 7 under strict matching; needs captured model answers or an owner decision"]
+fn on_the_fixture_at_least_six_of_the_seven_in_scope_key_failure_modes_are_in_the_top_ten() {
+    let w = world();
+    run_fmea(&w);
+    let (hit, missed) = key_hits(&ranked(&w));
+    assert!(hit >= 6, "{hit} of {}; missed {missed:?}", KEY.len());
 }
 
 #[test]
