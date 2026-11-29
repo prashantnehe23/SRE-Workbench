@@ -55,6 +55,52 @@
       "minLength": 1,
       "type": "string"
     },
+    "Score": {
+      "maximum": 10,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "ScoreSource": {
+      "description": "Who set a score.",
+      "oneOf": [
+        {
+          "const": "rule",
+          "description": "A deterministic rule applied to evidence (R3).",
+          "type": "string"
+        },
+        {
+          "const": "model",
+          "description": "The model proposed it, with a written rationale.",
+          "type": "string"
+        },
+        {
+          "const": "human",
+          "description": "A person set or edited it.",
+          "type": "string"
+        }
+      ]
+    },
+    "ScoreSources": {
+      "additionalProperties": false,
+      "description": "Where each of the three scores came from.",
+      "properties": {
+        "detection": {
+          "$ref": "#/$defs/ScoreSource"
+        },
+        "occurrence": {
+          "$ref": "#/$defs/ScoreSource"
+        },
+        "severity": {
+          "$ref": "#/$defs/ScoreSource"
+        }
+      },
+      "required": [
+        "severity",
+        "occurrence",
+        "detection"
+      ],
+      "type": "object"
+    },
     "Source": {
       "description": "Where a fact came from. Precedence on disagreement (R5): trace > code > manifest > doc > llm.\n`human` records a person's edit or override.",
       "enum": [
@@ -114,13 +160,23 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A way a component can fail and what it does to the journey. Scores arrive with S6.2.",
+  "description": "A way a component can fail and what it does to the journey (S6.2), scored for FMEA.\n`rpn` is not stored: it is [`rpn`] of the three scores.",
   "properties": {
+    "catalogue_id": {
+      "description": "The catalogue entry it instantiates (`sync_call.timeout`), or none for one the model added.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "cause": {
       "type": "string"
     },
     "component_id": {
       "$ref": "#/$defs/Id"
+    },
+    "detection": {
+      "$ref": "#/$defs/Score"
     },
     "effect": {
       "type": "string"
@@ -134,6 +190,22 @@
     "name": {
       "type": "string"
     },
+    "occurrence": {
+      "$ref": "#/$defs/Score"
+    },
+    "rationale": {
+      "description": "Why the model proposed the scores it did; none when rules or people set them all.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "score_sources": {
+      "$ref": "#/$defs/ScoreSources"
+    },
+    "severity": {
+      "$ref": "#/$defs/Score"
+    },
     "tenet": {
       "$ref": "#/$defs/Tenet"
     }
@@ -145,6 +217,10 @@
     "effect",
     "cause",
     "tenet",
+    "severity",
+    "occurrence",
+    "detection",
+    "score_sources",
     "envelope"
   ],
   "title": "FailureMode",

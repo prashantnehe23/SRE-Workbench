@@ -96,16 +96,106 @@ pub struct ExternalDependency {
     pub envelope: FactEnvelope,
 }
 
-/// A way a component can fail and what it does to the journey. Scores arrive with S6.2.
+/// A severity, occurrence or detection score: a whole number from 1 to 10, 10 being worst (most
+/// severe, most likely, hardest to detect). FMEA scales as in IEC 60812.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct Score(u8);
+
+impl Score {
+    pub const MIN: u8 = 1;
+    pub const MAX: u8 = 10;
+
+    pub fn new(value: u8) -> Result<Self, ValidationError> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(ValidationError::OutOfRange {
+                field: "score",
+                value: f64::from(value),
+                expected: "a whole number from 1 to 10",
+            })
+        }
+    }
+
+    /// `value` limited to 1..=10, for arithmetic that may leave the scale.
+    pub fn clamped(value: u32) -> Self {
+        let v = value.clamp(u32::from(Self::MIN), u32::from(Self::MAX));
+        Self(u8::try_from(v).unwrap_or(Self::MAX))
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl TryFrom<u8> for Score {
+    type Error = ValidationError;
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<Score> for u8 {
+    fn from(s: Score) -> Self {
+        s.0
+    }
+}
+
+impl JsonSchema for Score {
+    fn schema_name() -> Cow<'static, str> {
+        "Score".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "integer", "minimum": 1, "maximum": 10})
+    }
+}
+
+/// Risk priority number: severity x occurrence x detection, from 1 to 1000.
+pub fn rpn(severity: Score, occurrence: Score, detection: Score) -> u16 {
+    u16::from(severity.get()) * u16::from(occurrence.get()) * u16::from(detection.get())
+}
+
+/// Who set a score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScoreSource {
+    /// A deterministic rule applied to evidence (R3).
+    Rule,
+    /// The model proposed it, with a written rationale.
+    Model,
+    /// A person set or edited it.
+    Human,
+}
+
+/// Where each of the three scores came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScoreSources {
+    pub severity: ScoreSource,
+    pub occurrence: ScoreSource,
+    pub detection: ScoreSource,
+}
+
+/// A way a component can fail and what it does to the journey (S6.2), scored for FMEA.
+/// `rpn` is not stored: it is [`rpn`] of the three scores.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FailureMode {
     pub id: Id,
     pub component_id: Id,
+    /// The catalogue entry it instantiates (`sync_call.timeout`), or none for one the model added.
+    pub catalogue_id: Option<String>,
     pub name: String,
     pub effect: String,
     pub cause: String,
     pub tenet: Tenet,
+    pub severity: Score,
+    pub occurrence: Score,
+    pub detection: Score,
+    pub score_sources: ScoreSources,
+    /// Why the model proposed the scores it did; none when rules or people set them all.
+    pub rationale: Option<String>,
     pub envelope: FactEnvelope,
 }
 

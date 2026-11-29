@@ -13,7 +13,8 @@ use serde_json::json;
 use sre_core::redact::Redactor;
 use sre_core::{
     Affects, Component, ComponentKind, Confidence, EvidenceRef, FactEnvelope, FailureMode, Has, Id,
-    Journey, JourneyKind, Service, Source, Stage, Status, Step, Tenet, Timestamp, Traverses,
+    Journey, JourneyKind, Score, ScoreSource, ScoreSources, Service, Source, Stage, Status, Step,
+    Tenet, Timestamp, Traverses,
 };
 use tempfile::TempDir;
 
@@ -163,6 +164,16 @@ impl G {
             effect: "e".into(),
             cause: "c".into(),
             tenet: Tenet::Availability,
+            catalogue_id: None,
+            severity: Score::new(8).unwrap(),
+            occurrence: Score::new(5).unwrap(),
+            detection: Score::new(3).unwrap(),
+            score_sources: ScoreSources {
+                severity: ScoreSource::Rule,
+                occurrence: ScoreSource::Model,
+                detection: ScoreSource::Model,
+            },
+            rationale: None,
             envelope: env(),
         };
         let fid = self.put(

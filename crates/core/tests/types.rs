@@ -84,6 +84,16 @@ fn every_node_type_round_trips() {
         effect: "order fails".into(),
         cause: "slow provider".into(),
         tenet: Tenet::Latency,
+        catalogue_id: Some("sync_call.timeout".into()),
+        severity: Score::new(9).unwrap(),
+        occurrence: Score::new(6).unwrap(),
+        detection: Score::new(8).unwrap(),
+        score_sources: ScoreSources {
+            severity: ScoreSource::Rule,
+            occurrence: ScoreSource::Rule,
+            detection: ScoreSource::Model,
+        },
+        rationale: Some("No timeout is configured.".into()),
         envelope: env(),
     });
     round_trip(Sli {
@@ -299,4 +309,22 @@ fn condition_values_accept_one_scalar_or_a_list() {
         serde_json::from_str::<Comparison>("\"p99\"").is_err(),
         "percentile operators are not allowed"
     );
+}
+
+#[test]
+fn scores_are_whole_numbers_from_1_to_10_and_the_rpn_is_their_product() {
+    use sre_core::{Score, rpn};
+    assert!(Score::new(0).is_err() && Score::new(11).is_err());
+    assert_eq!(Score::new(1).unwrap().get(), 1);
+    assert_eq!(Score::new(10).unwrap().get(), 10);
+    assert_eq!(Score::clamped(0).get(), 1);
+    assert_eq!(Score::clamped(99).get(), 10);
+    assert!(serde_json::from_str::<Score>("0").is_err());
+    assert!(serde_json::from_str::<Score>("11").is_err());
+    assert!(serde_json::from_str::<Score>("-1").is_err());
+    assert_eq!(serde_json::from_str::<Score>("7").unwrap().get(), 7);
+    let s = |n| Score::new(n).unwrap();
+    assert_eq!(rpn(s(9), s(6), s(8)), 432);
+    assert_eq!(rpn(s(1), s(1), s(1)), 1);
+    assert_eq!(rpn(s(10), s(10), s(10)), 1000);
 }

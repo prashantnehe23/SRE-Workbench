@@ -80,6 +80,12 @@ x-examples:
       effect: The order fails and the shopper sees an error.
       cause: The payment provider is slow.
       tenet: latency
+      catalogue_id: sync_call.timeout
+      severity: 9
+      occurrence: 6
+      detection: 8
+      score_sources: {severity: rule, occurrence: rule, detection: model}
+      rationale: No timeout is configured on the charge call.
       envelope: *envelope
   component-node: &component-node
     kind: component
@@ -1126,9 +1132,6 @@ components:
     Provider:
       type: string
       enum: [openai, mistral]
-    ScoreSource:
-      type: string
-      enum: [rule, model, human]
     FactRef:
       type: object
       additionalProperties: false
@@ -1398,14 +1401,6 @@ components:
         actor: {type: string, minLength: 1}
 
     # ---- FMEA and SLIs
-    ScoreSources:
-      type: object
-      additionalProperties: false
-      required: [severity, occurrence, detection]
-      properties:
-        severity: {$ref: "#/components/schemas/ScoreSource"}
-        occurrence: {$ref: "#/components/schemas/ScoreSource"}
-        detection: {$ref: "#/components/schemas/ScoreSource"}
     FmeaRow:
       type: object
       additionalProperties: false
@@ -2010,12 +2005,21 @@ components:
       type: object
     FailureMode:
       additionalProperties: false
-      description: A way a component can fail and what it does to the journey. Scores arrive with S6.2.
+      description: |-
+        A way a component can fail and what it does to the journey (S6.2), scored for FMEA.
+        `rpn` is not stored: it is [`rpn`] of the three scores.
       properties:
+        catalogue_id:
+          description: The catalogue entry it instantiates (`sync_call.timeout`), or none for one the model added.
+          type:
+          - string
+          - 'null'
         cause:
           type: string
         component_id:
           $ref: '#/components/schemas/Id'
+        detection:
+          $ref: '#/components/schemas/Score'
         effect:
           type: string
         envelope:
@@ -2024,6 +2028,17 @@ components:
           $ref: '#/components/schemas/Id'
         name:
           type: string
+        occurrence:
+          $ref: '#/components/schemas/Score'
+        rationale:
+          description: Why the model proposed the scores it did; none when rules or people set them all.
+          type:
+          - string
+          - 'null'
+        score_sources:
+          $ref: '#/components/schemas/ScoreSources'
+        severity:
+          $ref: '#/components/schemas/Score'
         tenet:
           $ref: '#/components/schemas/Tenet'
       required:
@@ -2033,6 +2048,10 @@ components:
       - effect
       - cause
       - tenet
+      - severity
+      - occurrence
+      - detection
+      - score_sources
       - envelope
       type: object
     GoodEvents:
@@ -2205,6 +2224,37 @@ components:
         type: number
       - type: string
       description: A single value in a condition.
+    Score:
+      maximum: 10
+      minimum: 1
+      type: integer
+    ScoreSource:
+      description: Who set a score.
+      oneOf:
+      - const: rule
+        description: A deterministic rule applied to evidence (R3).
+        type: string
+      - const: model
+        description: The model proposed it, with a written rationale.
+        type: string
+      - const: human
+        description: A person set or edited it.
+        type: string
+    ScoreSources:
+      additionalProperties: false
+      description: Where each of the three scores came from.
+      properties:
+        detection:
+          $ref: '#/components/schemas/ScoreSource'
+        occurrence:
+          $ref: '#/components/schemas/ScoreSource'
+        severity:
+          $ref: '#/components/schemas/ScoreSource'
+      required:
+      - severity
+      - occurrence
+      - detection
+      type: object
     Service:
       additionalProperties: false
       properties:

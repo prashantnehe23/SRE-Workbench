@@ -13,8 +13,8 @@ use sre_core::{
     Affects, CallMode, Calls, Comparison, Component, ComponentKind, Condition, ConditionValue,
     Confidence, CriticalityLabel, Detects, EventSource, Evidence, EvidenceLocator, EvidenceRef,
     FactEnvelope, FailureMode, GoodEvents, Has, Id, Journey, JourneyKind, MeasuredAt, Override,
-    Rule, RuleKind, Scalar, Service, Sli, SliScope, Slo, Source, Stage, Status, Step, SupportedBy,
-    Target, Targets, Tenet, Timestamp, Traverses, ValidEvents,
+    Rule, RuleKind, Scalar, Score, ScoreSource, ScoreSources, Service, Sli, SliScope, Slo, Source,
+    Stage, Status, Step, SupportedBy, Target, Targets, Tenet, Timestamp, Traverses, ValidEvents,
 };
 
 use crate::{
@@ -93,6 +93,16 @@ fn node_of(kind: NodeKind, name: &str) -> NodeRecord {
                 effect: String::new(),
                 cause: String::new(),
                 tenet: Tenet::Latency,
+                catalogue_id: None,
+                severity: Score::new(8).unwrap(),
+                occurrence: Score::new(5).unwrap(),
+                detection: Score::new(3).unwrap(),
+                score_sources: ScoreSources {
+                    severity: ScoreSource::Rule,
+                    occurrence: ScoreSource::Model,
+                    detection: ScoreSource::Model,
+                },
+                rationale: None,
                 envelope: env(),
             };
             NodeRecord::new(kind, &key, &f).unwrap()

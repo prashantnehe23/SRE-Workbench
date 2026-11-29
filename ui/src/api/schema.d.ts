@@ -753,8 +753,6 @@ export interface components {
         ApproverRole: "sre" | "development" | "business";
         /** @enum {string} */
         Provider: "openai" | "mistral";
-        /** @enum {string} */
-        ScoreSource: "rule" | "model" | "human";
         FactRef: {
             /** @enum {string} */
             type: "node" | "edge";
@@ -1101,11 +1099,6 @@ export interface components {
             label: components["schemas"]["CriticalityLabel"];
             reason: string;
             actor: string;
-        };
-        ScoreSources: {
-            severity: components["schemas"]["ScoreSource"];
-            occurrence: components["schemas"]["ScoreSource"];
-            detection: components["schemas"]["ScoreSource"];
         };
         FmeaRow: {
             failure_mode: components["schemas"]["FailureModeNode"];
@@ -1462,14 +1455,25 @@ export interface components {
             stage: components["schemas"]["Stage"];
             status: components["schemas"]["Status"];
         };
-        /** @description A way a component can fail and what it does to the journey. Scores arrive with S6.2. */
+        /**
+         * @description A way a component can fail and what it does to the journey (S6.2), scored for FMEA.
+         *     `rpn` is not stored: it is [`rpn`] of the three scores.
+         */
         FailureMode: {
+            /** @description The catalogue entry it instantiates (`sync_call.timeout`), or none for one the model added. */
+            catalogue_id?: string | null;
             cause: string;
             component_id: components["schemas"]["Id"];
+            detection: components["schemas"]["Score"];
             effect: string;
             envelope: components["schemas"]["FactEnvelope"];
             id: components["schemas"]["Id"];
             name: string;
+            occurrence: components["schemas"]["Score"];
+            /** @description Why the model proposed the scores it did; none when rules or people set them all. */
+            rationale?: string | null;
+            score_sources: components["schemas"]["ScoreSources"];
+            severity: components["schemas"]["Score"];
             tenet: components["schemas"]["Tenet"];
         };
         /** @description Which valid events were good (the numerator of the SLI). */
@@ -1550,6 +1554,15 @@ export interface components {
         RuleKind: ("timeout" | "retry" | "fallback" | "business") | "error_handling";
         /** @description A single value in a condition. */
         Scalar: boolean | number | string;
+        Score: number;
+        /** @description Who set a score. */
+        ScoreSource: "rule" | "model" | "human";
+        /** @description Where each of the three scores came from. */
+        ScoreSources: {
+            detection: components["schemas"]["ScoreSource"];
+            occurrence: components["schemas"]["ScoreSource"];
+            severity: components["schemas"]["ScoreSource"];
+        };
         Service: {
             envelope: components["schemas"]["FactEnvelope"];
             id: components["schemas"]["Id"];
@@ -2953,6 +2966,16 @@ export interface operations {
                      *               "effect": "The order fails and the shopper sees an error.",
                      *               "cause": "The payment provider is slow.",
                      *               "tenet": "latency",
+                     *               "catalogue_id": "sync_call.timeout",
+                     *               "severity": 9,
+                     *               "occurrence": 6,
+                     *               "detection": 8,
+                     *               "score_sources": {
+                     *                 "severity": "rule",
+                     *                 "occurrence": "rule",
+                     *                 "detection": "model"
+                     *               },
+                     *               "rationale": "No timeout is configured on the charge call.",
                      *               "envelope": {
                      *                 "source": "code",
                      *                 "confidence": 0.9,
@@ -3032,6 +3055,16 @@ export interface operations {
                      *           "effect": "The order fails and the shopper sees an error.",
                      *           "cause": "The payment provider is slow.",
                      *           "tenet": "latency",
+                     *           "catalogue_id": "sync_call.timeout",
+                     *           "severity": 9,
+                     *           "occurrence": 6,
+                     *           "detection": 8,
+                     *           "score_sources": {
+                     *             "severity": "rule",
+                     *             "occurrence": "rule",
+                     *             "detection": "model"
+                     *           },
+                     *           "rationale": "No timeout is configured on the charge call.",
                      *           "envelope": {
                      *             "source": "code",
                      *             "confidence": 0.9,
@@ -3299,6 +3332,16 @@ export interface operations {
                      *             "effect": "The order fails and the shopper sees an error.",
                      *             "cause": "The payment provider is slow.",
                      *             "tenet": "latency",
+                     *             "catalogue_id": "sync_call.timeout",
+                     *             "severity": 9,
+                     *             "occurrence": 6,
+                     *             "detection": 8,
+                     *             "score_sources": {
+                     *               "severity": "rule",
+                     *               "occurrence": "rule",
+                     *               "detection": "model"
+                     *             },
+                     *             "rationale": "No timeout is configured on the charge call.",
                      *             "envelope": {
                      *               "source": "code",
                      *               "confidence": 0.9,
