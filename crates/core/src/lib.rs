@@ -6,6 +6,7 @@
 //! The library is named `sre_core` (the package is `core`) so it does not
 //! shadow Rust's built-in `core` crate.
 
+pub mod catalogue;
 mod edges;
 mod envelope;
 mod error;

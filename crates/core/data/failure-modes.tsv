@@ -1,0 +1,24 @@
+# The failure-mode catalogue (S6.1). One line per failure mode, tab separated:
+#   component type, id, name, tenet, description
+# Component types: sync_call, queue, datastore, compute, data_pipeline.
+# Tenets: availability, latency, throughput, coverage, correctness, quality, freshness, durability.
+# An id never changes once published, so an analysis that cites it keeps its meaning. Add entries at
+# the end of a type; do not reorder or reuse an id. Wording is ours, not copied from a book.
+sync_call	sync_call.slow	slow	latency	The call completes, but later than the caller needs.
+sync_call	sync_call.timeout	timeout	latency	The caller gives up waiting, or never does when nothing limits the wait.
+sync_call	sync_call.error	error	availability	The call returns an error instead of a result.
+sync_call	sync_call.unavailable	unavailable	availability	The callee cannot be reached at all.
+sync_call	sync_call.wrong_response	wrong response	correctness	The call succeeds but the answer is wrong or incomplete.
+queue	queue.lost	lost	durability	A message that was accepted is never delivered.
+queue	queue.duplicated	duplicated	correctness	A message is delivered more than once.
+queue	queue.delayed	delayed	freshness	A message is delivered, but long after it was sent.
+queue	queue.out_of_order	out of order	correctness	Messages arrive in a different order from the one they were sent in.
+datastore	datastore.unavailable	unavailable	availability	Reads or writes cannot be made.
+datastore	datastore.slow	slow	latency	Reads or writes complete, but later than the caller needs.
+datastore	datastore.stale	stale	freshness	A read returns data older than the latest write.
+datastore	datastore.lost_write	lost write	durability	A write that was acknowledged is not there later.
+compute	compute.saturation	saturation	throughput	The component runs out of capacity and work queues up or is refused.
+compute	compute.crash	crash	availability	The component stops and has to be restarted.
+data_pipeline	data_pipeline.late	late	freshness	Data arrives after the time it is needed.
+data_pipeline	data_pipeline.incomplete	incomplete	coverage	Part of the expected data never arrives.
+data_pipeline	data_pipeline.incorrect	incorrect	correctness	Data arrives but its content is wrong.
