@@ -77,7 +77,6 @@ impl Provider for Model {
 
 struct Fx {
     _dir: tempfile::TempDir,
-    ws: Arc<FsWorkspace>,
     app: Router,
     project: String,
 }
@@ -265,7 +264,6 @@ async fn fx(with_model: bool) -> Fx {
     .unwrap();
     Fx {
         _dir: dir,
-        ws,
         app,
         project,
     }
