@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.8.0
+  version: 0.9.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -754,8 +754,11 @@ paths:
     get:
       operationId: getEvidenceTrail
       summary: From an SLI back to its SLO, failure modes and evidence
+      description: |
+        The SLI, the SLO that targets it (null until one is agreed), the failure modes it detects and
+        the evidence under them and under the SLI, so a number can be followed back to the code or
+        spans it rests on. 404 for an SLI that does not exist or was dropped.
       tags: [slis]
-      x-status: contract-only
       responses:
         "200":
           description: The trail.
@@ -1219,9 +1222,13 @@ paths:
       summary: Journey, service view, measurement markers and SLO status in one call
       description: |
         `slo_status` values are computed by the server (R13). `state: no_data` is returned instead
-        of 100% when there are no valid events.
+        of 100% when there are no valid events. A marker is where an SLI is measured. Its state is
+        `exhausted` when the 30-day budget is spent, `burning` when budget is left but the last hour
+        spends it faster than allowed (burn rate above 1), `healthy` otherwise and `no_data` when
+        there is no SLO or no valid event. The figures come from imported telemetry if the SLI has
+        any in the window, otherwise from the latest finished simulation, and `origin` says which.
+        404 `not_found` when the project has no journey yet.
       tags: [dashboard]
-      x-status: contract-only
       responses:
         "200":
           description: The dashboard.
@@ -1241,6 +1248,7 @@ paths:
                     slo_id: "slo:payment-availability"
                     state: healthy
                 slo_status: [*slo-status]
+        "404": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/projects/{projectId}/evidence/{evidenceId}:
@@ -2026,7 +2034,7 @@ components:
         compliance: {type: [number, "null"], description: 30-day rolling; null means no data, never 100%.}
         budget_remaining_ratio: {type: [number, "null"], maximum: 1}
         budget_remaining_events: {type: [integer, "null"]}
-        burn_rate: {type: [number, "null"]}
+        burn_rate: {type: [number, "null"], description: Over the last hour and 1 spends exactly the budget over the window. Null when the hour had no valid events.}
         projected_exhaustion: {type: [integer, "null"], format: int64, description: Unix milliseconds; null when the budget is not being consumed.}
         origin: {$ref: "#/components/schemas/Origin"}
     Marker:

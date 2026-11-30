@@ -54,7 +54,7 @@ fn now() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-fn node_json(kind: &str, name: String, n: &NodeRecord) -> Value {
+pub(crate) fn node_json(kind: &str, name: String, n: &NodeRecord) -> Value {
     json!({"kind": kind, "id": n.id.as_str(), "name": name, "body": n.body})
 }
 

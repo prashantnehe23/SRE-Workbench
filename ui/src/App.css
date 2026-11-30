@@ -151,3 +151,26 @@ form button { align-self: flex-start; }
 main .problem, section .problem { margin: 0; }
 main ul, main ol { margin: 0; padding-left: 1.2rem; }
 main li { margin: 0.35rem 0; }
+
+/* Dashboard */
+.state-chip { display: inline-flex; gap: 0.3rem; align-items: center; padding: 0.1rem 0.6rem; border-radius: 99px; font-size: 0.8rem; font-weight: 600; background: var(--accent-soft); color: var(--accent-hover); }
+.state-chip[data-state="healthy"] { background: var(--done-bg); color: var(--done-fg); }
+.state-chip[data-state="burning"] { background: var(--warn-bg); color: var(--warn-fg); }
+.state-chip[data-state="exhausted"] { background: var(--bad-bg); color: var(--bad-fg); }
+.state-chip[data-state="no_data"] { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.steps { display: flex; flex-wrap: wrap; gap: 0.6rem; list-style: none; padding: 0; counter-reset: step; }
+.steps li { counter-increment: step; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0.4rem 0.8rem; }
+.steps li::before { content: counter(step) ". "; color: var(--muted); font-weight: 600; }
+.dashboard-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 900px) { .dashboard-body { grid-template-columns: 1fr; } }
+.service-block { border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem; background: var(--bg); }
+.service-block h4 { margin: 0 0 0.4rem; }
+.markers { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.markers button { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; }
+.markers button[aria-pressed="true"] { background: var(--accent-soft); }
+.trail { border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.2rem; background: var(--surface); display: flex; flex-direction: column; gap: 0.6rem; }
+.trail h3, .trail h4 { margin: 0; }
+.trail section { border: 0; padding: 0; }
+.figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; margin: 0; }
+.figures dt { color: var(--muted); font-size: 0.85rem; }
+.figures dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }

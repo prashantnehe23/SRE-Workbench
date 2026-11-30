@@ -481,7 +481,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** From an SLI back to its SLO, failure modes and evidence */
+        /**
+         * From an SLI back to its SLO, failure modes and evidence
+         * @description The SLI, the SLO that targets it (null until one is agreed), the failure modes it detects and
+         *     the evidence under them and under the SLI, so a number can be followed back to the code or
+         *     spans it rests on. 404 for an SLI that does not exist or was dropped.
+         */
         get: operations["getEvidenceTrail"];
         put?: never;
         post?: never;
@@ -852,7 +857,12 @@ export interface paths {
         /**
          * Journey, service view, measurement markers and SLO status in one call
          * @description `slo_status` values are computed by the server (R13). `state: no_data` is returned instead
-         *     of 100% when there are no valid events.
+         *     of 100% when there are no valid events. A marker is where an SLI is measured. Its state is
+         *     `exhausted` when the 30-day budget is spent, `burning` when budget is left but the last hour
+         *     spends it faster than allowed (burn rate above 1), `healthy` otherwise and `no_data` when
+         *     there is no SLO or no valid event. The figures come from imported telemetry if the SLI has
+         *     any in the window, otherwise from the latest finished simulation, and `origin` says which.
+         *     404 `not_found` when the project has no journey yet.
          */
         get: operations["getDashboard"];
         put?: never;
@@ -1601,6 +1611,7 @@ export interface components {
             compliance: number | null;
             budget_remaining_ratio: number | null;
             budget_remaining_events: number | null;
+            /** @description Over the last hour and 1 spends exactly the budget over the window. Null when the hour had no valid events. */
             burn_rate: number | null;
             /**
              * Format: int64
@@ -4918,6 +4929,7 @@ export interface operations {
                     "application/json": components["schemas"]["Dashboard"];
                 };
             };
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

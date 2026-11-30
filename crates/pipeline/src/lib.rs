@@ -20,6 +20,7 @@ pub mod slo;
 pub mod slo_export;
 pub mod slo_options;
 pub mod slo_policy;
+pub mod slo_status;
 pub mod stage;
 pub mod store;
 pub mod validator;

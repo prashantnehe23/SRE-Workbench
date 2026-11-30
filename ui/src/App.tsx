@@ -16,6 +16,7 @@ import { SettingsScreen } from "./settings/SettingsScreen";
 import { SloOptionsScreen } from "./slo/SloOptionsScreen";
 import { FmeaScreen } from "./fmea/FmeaScreen";
 import { ServiceViewScreen } from "./serviceview/ServiceViewScreen";
+import { DashboardScreen } from "./dashboard/DashboardScreen";
 import { JourneyView } from "./journey/JourneyView";
 import { ComponentsView } from "./components/ComponentsView";
 import { TopologyView } from "./topology/TopologyView";
@@ -562,6 +563,8 @@ export default function App() {
                   "awaiting_approval"
               }
             />
+          ) : route.stage === "dashboard" && route.projectId ? (
+            <DashboardScreen api={api} projectId={route.projectId} />
           ) : route.stage ? (
             <>
               <h2>{STAGE_LABELS[route.stage]}</h2>

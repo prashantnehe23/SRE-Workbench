@@ -233,3 +233,73 @@ fn an_alert_fires_at_its_burn_rate_times_the_error_budget() {
         assert!((a.error_ratio_threshold(t) - w).abs() < 1e-12, "{a:?}");
     }
 }
+
+mod dashboard_state {
+    use super::*;
+    use sre_core::budget::{
+        BudgetState, RECENT_MINUTES, budget_remaining_events, recent_counts, state,
+    };
+
+    #[test]
+    fn no_valid_events_is_no_data_never_healthy() {
+        assert_eq!(
+            state(t(0.99), counts(0, 0), counts(5, 10)),
+            BudgetState::NoData
+        );
+    }
+
+    #[test]
+    fn a_spent_budget_is_exhausted_even_when_the_last_hour_is_clean() {
+        // 99%: 100 events allow 1 bad. 5 bad is overspent.
+        assert_eq!(
+            state(t(0.99), counts(95, 100), counts(10, 10)),
+            BudgetState::Exhausted
+        );
+        // Exactly spent counts as exhausted: nothing is left.
+        assert_eq!(
+            state(t(0.99), counts(99, 100), counts(10, 10)),
+            BudgetState::Exhausted
+        );
+    }
+
+    #[test]
+    fn budget_left_but_spent_faster_than_allowed_in_the_last_hour_is_burning() {
+        // Window 1000 events with 5 bad is half the budget at 99%. The last hour: 2 bad of 100 is 2x.
+        assert_eq!(
+            state(t(0.99), counts(995, 1000), counts(98, 100)),
+            BudgetState::Burning
+        );
+    }
+
+    #[test]
+    fn a_burn_rate_of_exactly_one_is_not_burning_and_a_quiet_hour_is_healthy() {
+        assert_eq!(
+            state(t(0.99), counts(995, 1000), counts(99, 100)),
+            BudgetState::Healthy
+        );
+        assert_eq!(
+            state(t(0.99), counts(995, 1000), counts(0, 0)),
+            BudgetState::Healthy
+        );
+    }
+
+    #[test]
+    fn remaining_events_are_whole_and_negative_when_overspent() {
+        assert_eq!(budget_remaining_events(t(0.99), counts(995, 1000)), Some(5));
+        assert_eq!(budget_remaining_events(t(0.99), counts(95, 100)), Some(-4));
+        assert_eq!(budget_remaining_events(t(0.99), counts(0, 0)), None);
+    }
+
+    #[test]
+    fn the_recent_hour_has_the_same_edges_as_the_window() {
+        let now = 100_000;
+        let hour = i64::from(RECENT_MINUTES) * 60;
+        let b = [
+            (now - hour, 1, 1),      // exactly an hour old: out
+            (now - hour + 60, 2, 3), // in
+            (now, 4, 5),             // in
+            (now + 60, 8, 9),        // the future: out
+        ];
+        assert_eq!(recent_counts(b, now, RECENT_MINUTES), counts(6, 8));
+    }
+}

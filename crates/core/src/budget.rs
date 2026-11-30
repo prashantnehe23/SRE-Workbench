@@ -134,6 +134,61 @@ pub fn status(target: Target, c: Counts) -> Option<BudgetStatus> {
     })
 }
 
+/// How far back "now" looks when deciding whether a budget is burning: the last hour.
+pub const RECENT_MINUTES: u32 = 60;
+
+/// How an SLO is doing, for a marker or a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetState {
+    /// Within budget and not being spent faster than allowed.
+    Healthy,
+    /// Budget left, but the last hour is spending it faster than allowed.
+    Burning,
+    /// The budget is used up.
+    Exhausted,
+    /// No valid events in the window: nothing can be said (never 100%).
+    NoData,
+}
+
+/// The state from the 30-day window and the recent hour. Exhausted wins; then burning (a recent
+/// burn rate above 1); a recent hour with no events does not make a budget burn.
+pub fn state(target: Target, window: Counts, recent: Counts) -> BudgetState {
+    match budget_remaining(target, window) {
+        None => BudgetState::NoData,
+        // A budget spent to the last event is exhausted; the tolerance absorbs float error
+        // (1 - 0.99 is 0.010000000000000009).
+        Some(r) if r <= 1e-9 => BudgetState::Exhausted,
+        Some(_) => match burn_rate(target, recent) {
+            Some(b) if b > 1.0 => BudgetState::Burning,
+            _ => BudgetState::Healthy,
+        },
+    }
+}
+
+/// Bad events still allowed in the window at its volume: negative when overspent. `None` when the
+/// window has no valid events. Rounded to a whole event.
+pub fn budget_remaining_events(target: Target, c: Counts) -> Option<i64> {
+    let allowed = budget_events(target, c.valid)?;
+    Some((allowed - c.bad() as f64).round() as i64)
+}
+
+/// Add up the buckets `(start in unix seconds, good, valid)` of the last `minutes` minutes ending
+/// at `now`, with the same edges as [`window_counts`].
+pub fn recent_counts(
+    buckets: impl IntoIterator<Item = (i64, u64, u64)>,
+    now: i64,
+    minutes: u32,
+) -> Counts {
+    let from = now.saturating_sub(i64::from(minutes) * 60);
+    buckets
+        .into_iter()
+        .filter(|(start, _, _)| *start > from && *start <= now)
+        .fold(Counts::default(), |acc, (_, good, valid)| Counts {
+            good: acc.good.saturating_add(good),
+            valid: acc.valid.saturating_add(valid),
+        })
+}
+
 /// Add up the 1-minute buckets `(start in unix seconds, good, valid)` that fall in the 30 days
 /// ending at `now`: those that start after `now - 30 days` and no later than `now`. A bucket
 /// exactly 30 days old has left the window; one in the future is not counted yet.

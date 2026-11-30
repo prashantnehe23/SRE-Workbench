@@ -111,7 +111,10 @@ fn service_json(r: &RankedService) -> Value {
 }
 
 /// The ranked view, as the API's `ServiceView`.
-fn build(ws: &dyn Workspace, project_id: &str) -> Result<(Value, Vec<RankedService>), Failure> {
+pub(crate) fn build(
+    ws: &dyn Workspace,
+    project_id: &str,
+) -> Result<(Value, Vec<RankedService>), Failure> {
     let graph = ws.project_graph(project_id).map_err(workspace_error)?;
     let journey = journey_view(graph.as_ref())?.ok_or_else(|| {
         Box::new(ApiError::not_found(

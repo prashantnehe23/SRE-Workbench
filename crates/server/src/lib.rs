@@ -3,6 +3,7 @@
 //! R19: the server only binds to loopback. [`bind`] refuses any other address.
 
 mod components;
+mod dashboard;
 mod error;
 mod fmea;
 mod guard;
@@ -207,6 +208,8 @@ pub fn app_with_shared(
             "updateSlo" => router.on(method, slos::update),
             "getPolicyDraft" => router.on(method, slos::policy_draft),
             "exportSlo" => router.on(method, slos::export),
+            "getDashboard" => router.on(method, dashboard::get),
+            "getEvidenceTrail" => router.on(method, dashboard::evidence_trail),
             "approveSloPolicy" => router.on(method, slos::approve),
             "listProviders" => router.on(method, settings_http::providers),
             "getModelCatalogue" => router.on(method, settings_http::catalogue),
