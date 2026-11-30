@@ -7,7 +7,8 @@ Version 1, 28 November 2026. Companion to `DESIGN.md`. AI-assisted draft; review
 - **Goal:** a local workbench that takes one journey from description to an agreed SLO, error budget and dashboard, proven end to end on the OpenTelemetry demo's checkout-and-payment journey.
 - **Shape:** 13 epics, 65 stories: 55 **Must** (the end-to-end slice), 7 **Should**, 3 **Stretch**. Fifty-five Must stories in one day is only feasible with the four tracks running in parallel; if time runs short, cut Stretch, then Should, and never the tests behind the global rules.
 - **Confirmed decisions:** Rust binary + TypeScript UI; Relate by Neo4j embedded graph (spike, with SQLite + petgraph fallback); SQLite for operational data; OpenAI and Mistral first; SLIs as good/valid ratios; 30-day rolling SLO window; staged pipeline with approval gates.
-- **Added after the demo plan:** E13 (11 UI redesign stories, from `docs/ux/workbench-redesign.html`) and post-demo items X9 to X11. They are outside the 65-story count and start only after S12.1.
+- **Added after the demo plan:** E13 (12 UI redesign stories, from `docs/ux/workbench-redesign.html`) and post-demo items X9 to X11. They are outside the 65-story count.
+- **Reprioritised (owner, 30 November 2026):** the redesign is the product's UI, not a later extra. Order from here: S12.1, then E13 (order in the E13 section), with S11.6 before S13.11. S10.3, S10.4, S11.1 to S11.5, S11.7 and S12.2 to S12.4 are deferred until after E13.
 - **How to use this file:** build E0 first, in order. After S0.2 and S0.5 are merged, the four tracks in "Build order" can run in parallel. Every story must satisfy the global rules and the Definition of Done as well as its own acceptance criteria.
 
 ## Instructions for builder models
@@ -65,7 +66,7 @@ Stories cite these by number. They apply everywhere whether cited or not.
 | C: measurement | E8, E9 | S0.2, S0.4 |
 | D: UI | S0.6, then the UI stories in each epic | S0.5 |
 | Integration | E10, E11, E12 | Tracks A to C |
-| UX redesign (after the demo) | E13 | S12.1 |
+| UX redesign (next, by owner decision) | E13 | S12.1 |
 
 ---
 
@@ -479,13 +480,16 @@ As an architect I want to know how to move to a shared Neo4j so that the path be
 
 ## E13 Guided workbench experience (UI redesign)
 
-Source: the interactive prototype in `docs/ux/workbench-redesign.html` (example data only). This epic turns the existing per-stage screens into one guided flow built around a shared service map. It is **not** part of the 65-story demo count and is not in the demo build order: start it after S12.1 passes, so the redesign cannot destabilise the end-to-end slice. The global rules, the Definition of Done and "Any UI story needs S0.5, S0.6 and its epic's API stories" apply as for every other epic.
+Source: the interactive prototype in `docs/ux/workbench-redesign.html` (example data only). This epic turns the existing per-stage screens into one guided flow built around a shared service map, and the result should match the prototype's Design screens. It is not part of the 65-story count. It starts after S12.1 passes, so the end-to-end test guards the pipeline while every screen changes. The rest of E10 to E12 waits until after E13 (owner decision, 30 November 2026).
+
+Order: S13.10, S13.1, S13.2, S13.4, S13.3, S13.5, S13.6, S13.12, S13.7, S13.8, S13.9, then S11.6, then S13.11. The global rules, the Definition of Done and "Any UI story needs S0.5, S0.6 and its epic's API stories" apply as for every other epic.
 
 Ground rules for every E13 story:
 - The nine pipeline stages and their per-stage approvals (S2.2) do not change. The UI groups them into six steps (Journey; Ingest; Topology = topology, code, service view; Failure modes = FMEA; SLIs = SLI, baseline; SLOs = SLO) and four gates. A gate approves each stage in its group as a separate approval record by the named person (R4).
 - Every figure on screen comes from the API. The UI does no SLO, budget, burn-rate, criticality or risk-level arithmetic (R13, R3). Where a story needs a figure the API does not serve yet, the story extends `api/openapi.yaml` and both sides, and records it in `CHANGELOG.md`.
 - Routes stay path-based (`router.ts`); new views get new paths, not hash routes.
-- The prototype's Operate screens (incidents, toil, alerts) are **not** in this epic. They are post-demo items X9 to X11.
+- The prototype's Operate screens (incidents, toil, alerts) are **not** in this epic. They are post-demo items X9 to X11 and are designed before they are built (owner decision). Until then the menu shows the Operate group with each item marked "not yet available" and no screen behind it.
+- The UI calls itself "SRE Workbench", not a demo. The scope limits in `DESIGN.md` (single user, 127.0.0.1, no client data without the approvals in section 10) still apply.
 
 **S13.1 App shell and grouped navigation** — Must
 As an SRE I want one consistent frame for every screen so that I always know which journey I am in and where I am in the flow.
@@ -532,11 +536,20 @@ As an SRE I want to see what each data source contributed so that I know what th
 
 **S13.7 Failure-mode risk matrix and detail** — Must
 As an SRE I want to find the failure modes that matter fastest so that critical and high modes get attention first.
-- Default filter shows critical and high modes only; a toggle shows all. The risk level of each mode is served by the API from one rule kept in Rust (proposed: critical when severity ≥ 9; high when severity is 7 or 8 or RPN ≥ 200); the UI does not classify (R3). The rule is recorded in `DESIGN.md` before the story starts.
+- Default filter shows critical and high modes only; a toggle shows all. The risk level of each mode is the priority band already served from `core::priority` (S6.2, S6.3b); the UI does not classify (R3) and no second rule is added. (Amended 30 November 2026: the first draft proposed a new rule that would have disagreed with `core::priority`.)
 - A severity × occurrence matrix in five bands each way shows counts; clicking a cell filters the list, clicking again clears it.
 - Detail shows effect, cause, S, O, D and RPN, the rationale with its trust state, the cited code lines from the evidence reference, and recommended actions.
 - Actions: Verify (through the validator, R2), Adjust scores (reason required), Reject; each writes an approval or edit record. A test covers each action against the fixture.
-- Services that were not analysed are listed with the reason (no code found, unsupported language).
+- Every service on the journey is analysed (S13.12); each failure mode and service shows the sources it rests on, and "code not analysed" where no code was read, with the reason (no code found, unsupported language).
+
+**S13.12 Failure modes and SLIs for every service on the journey** — Must
+As an SRE I want failure modes and SLIs proposed for every service on the journey, whatever its language, so that the analysis is not limited to the code the workbench can parse.
+- Design first: a `DESIGN.md` section and `docs/adr/0004-components-from-traces.md`, agreed by the owner before code. They settle which trace and manifest facts create components, which rules apply without code, and how trace and manifest evidence is validated (R2).
+- Components are derived by deterministic rule (R3) from `verified` or `approved` trace facts (S3.4) and manifest facts for every service on the journey: each observed or declared outbound call becomes a synchronous-call or queue component with its mode. Code extraction (S4) adds evidence, timeouts and retries to the same component and never creates a duplicate.
+- FMEA (S6.2) runs on these components with the same catalogue, rules and priority bands. A rule that needs code (no timeout configured) applies only where code was read; elsewhere the failure mode says the timeout is unknown because the code was not analysed, and does not assume either way.
+- Every failure mode cites at least one verified fact, and the validator checks trace and manifest citations against the stored spans and manifests as it checks code lines (R2).
+- SLI proposal (S7.2) may measure at any such component; R6 and R9 are unchanged.
+- On the fixture: each service on the checkout journey without a Go or JavaScript extractor gets at least one failure mode citing trace evidence, labelled "code not analysed"; the S6.2 and S7.2 fixture criteria still hold.
 
 **S13.8 Failure mode to SLI traceability** — Must
 As an approver I want to see that every critical and high failure mode is measured or knowingly waived so that no serious risk goes unwatched.

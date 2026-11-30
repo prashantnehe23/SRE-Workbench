@@ -58,19 +58,19 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S9.5 | Burn-rate alerts and exports | Must | C | done (reviewed: fail on missing CHANGELOG, then fixed) | `core::budget::BurnAlert::error_ratio_threshold`, `pipeline::slo_export` (OpenSLO v1 SLO + AlertPolicy, Prometheus recording rules + 3 alerts), `pipeline::slo::sli_of`, server `exportSlo` (contract v0.8.0), schemas in `schemas/export/`, and download links on the SLO screen. Alerts as in the backlog; Prometheus alerts need the long AND the short window above burn rate times error budget (99.5% gives 0.072, 0.03, 0.005). R8: synthetic and mixed SLOs carry `workbench.sre/origin`; observed ones carry none. Names are escaped so they cannot leave a query string; a name that looks like a placeholder is left alone. LIMITS: validation is against schemas WE wrote (no promtool or official OpenSLO schema offline), so it proves self-consistency only; queries assume the OpenTelemetry spanmetrics connector; a latency SLI needs a histogram bucket at exactly its threshold or the query returns no data; OpenSLO v1 has one lookback window per condition, so the confirming short window is in the description text only (Prometheus encodes both); `counted: true` is used with rate queries; control characters in names are dropped silently; the OpenSLO policy has no notification targets. |
 | S10.1 | Journey and topology overlay | Must | D | done (reviewed: incomplete for disk space; its points fixed) | `core::budget::{BudgetState, state, budget_remaining_events, recent_counts, exhaustion_at_ms, RECENT_MINUTES}`, `pipeline::slo_status`, server `getDashboard` and `getEvidenceTrail` (contract v0.9.0), and the Dashboard screen (journey steps, markers grouped by service, trail panel). MARKER STATES (my rules, in the contract): exhausted when the 30-day budget is spent (exactly spent counts); burning when budget is left and the last hour burns above 1x; healthy otherwise; no_data with no SLO or no valid event, never green. FIGURES come from imported telemetry if the SLI has any in the window, else the latest finished simulation of THIS project, labelled observed or synthetic and never added (R8). R4: only verified or approved SLIs, components, edges, failure modes and SLOs are shown or traced; a proposed SLI has no marker and its trail is 404 (evidence nodes need only be not rejected, as citations). The trail follows TARGETS (incoming) to the SLO and DETECTS to failure modes, with evidence from SUPPORTED_BY and the facts own evidence_ref. LIMITS: `sli_buckets` has no project id, so imported telemetry is keyed by SLI id alone (pre-existing); the SLI-node status filter is redundant with the MEASURED_AT edge filter (mutating only one is not caught; mutating the edge one is); the S10.2 status panel UI is not built (the server returns every figure); the demo project SLIs have no component link, so its dashboard shows no markers; a bucket with a negative count is clamped to 0; `slo::list` hides a graph row with no SQLite row. REVIEW: incomplete (disk filled during its run); I fixed its points (R4, moved the exhaustion-time conversion into core, tests for no-SLO with simulated buckets, observed-only, rejected failure mode and SLO, and the chip state) and ran every check myself. |
 | S10.2 | SLO status panel | Must | D | done (reviewed: pass) | The SLO status table on the Dashboard screen (`SloStatusPanel`): per agreed SLO the state, target, 30-day compliance, budget left (percent and events), burn rate over the last hour and the date it runs out, all the server figures formatted and never recalculated (R13). `pipeline::slo_status::figures` is the one place the status is assembled; `fixtures/slo-status.json` holds core output for fixed counts (healthy, burning, exhausted, no data), a Rust test keeps it in step and the UI test renders the panel from it (`UPDATE_FIXTURES=1 cargo test -p pipeline --test slo_status_fixture` regenerates). No data reads "no data", never 100% or 0%; a spent budget reads "none left (overspent by N events)"; simulated figures carry a synthetic tag (R8). LIMITS: `percent()` multiplies by 100 and rounds to 3 places in the browser (formatting, but the nearest thing to arithmetic; server-formatted strings would be stricter); the fixture holds raw floats, so the test relies on that rounding. |
-| S10.3 | Live refresh | Should | D | todo | |
-| S10.4 | HTML snapshot export | Stretch | Integration | todo | |
-| S11.1 | Run metrics panel | Must | Integration | todo | |
-| S11.2 | Golden-set score | Should | Integration | todo | |
-| S11.3 | Cross-run agreement | Stretch | Integration | todo | |
-| S11.4 | Conflict review | Should | Integration | todo | |
-| S11.5 | Injection resistance test | Must | Integration | todo | |
-| S11.6 | Context guardrail tests | Must | Integration | todo | |
-| S11.7 | Audit log | Should | Integration | todo | |
-| S12.1 | End-to-end test | Must | Integration | todo | |
-| S12.2 | Packaging and runbook | Must | Integration | todo | |
-| S12.3 | Project export and import | Should | Integration | todo | |
-| S12.4 | Neo4j connectivity note | Stretch | Integration | todo | |
+| S10.3 | Live refresh | Should | D | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S10.4 | HTML snapshot export | Stretch | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S11.1 | Run metrics panel | Must | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S11.2 | Golden-set score | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S11.3 | Cross-run agreement | Stretch | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S11.4 | Conflict review | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S11.5 | Injection resistance test | Must | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S11.6 | Context guardrail tests | Must | Integration | todo | Before S13.11 (owner, 30 Nov 2026). |
+| S11.7 | Audit log | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S12.1 | End-to-end test | Must | Integration | todo | Next: guards the pipeline before E13. |
+| S12.2 | Packaging and runbook | Must | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S12.3 | Project export and import | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
+| S12.4 | Neo4j connectivity note | Stretch | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S13.1 | App shell and grouped navigation | Must | UX redesign | todo | Starts after S12.1. |
 | S13.2 | Step strip and gate card | Must | UX redesign | todo | Starts after S12.1. |
 | S13.3 | Journey overview | Must | UX redesign | todo | Starts after S12.1. |
@@ -81,4 +81,5 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S13.8 | Failure mode to SLI traceability | Must | UX redesign | todo | Starts after S12.1. |
 | S13.9 | SLO option explorer | Must | UX redesign | todo | Starts after S12.1. |
 | S13.10 | Trust and evidence visual language | Must | UX redesign | todo | Starts after S12.1. |
-| S13.11 | Context copilot | Should | UX redesign | todo | Starts after S12.1. |
+| S13.11 | Context copilot | Should | UX redesign | todo | Starts after S12.1 and S11.6. |
+| S13.12 | Failure modes and SLIs for every service on the journey | Must | UX redesign | todo | Starts after S12.1. Design note and ADR 0004 agreed first; before S13.7. |

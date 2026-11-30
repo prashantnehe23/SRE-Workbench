@@ -83,6 +83,9 @@ Within a track, stories run in numeric order. Across tracks:
 | S9.2 | S8.5, S9.1 |
 | S10.1, S10.2 | S9.3, S3.6 |
 | S12.1 | all Must stories |
+| E13 stories | S12.1 (owner reordered on 30 Nov 2026: rest of E10 to E12 deferred) |
+| S13.7 | S13.12 |
+| S13.11 | S11.6 |
 | Any UI story | S0.5, S0.6, and its epic's API stories |
 
 ## Scope reminder
