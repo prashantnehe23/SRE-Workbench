@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.5.2
+  version: 0.6.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -814,6 +814,181 @@ paths:
         "409": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
+  /api/settings/providers:
+    get:
+      operationId: listProviders
+      summary: The model providers, whether each has a key, and how keys are stored
+      description: |
+        A key is never returned: only `key_hint` (dots and its last four characters), where it came
+        from (`settings` for one typed in Settings, `environment` for the provider's variable) and
+        the result of the last check. `key_storage` says whether typed keys are kept encrypted
+        (`WORKBENCH_SECRET_KEY` is set) or as typed (`plaintext`, for a local trial only). `status` is
+        `missing`, `unchecked`, `valid`, `invalid`, `unverified` or `undecryptable` (a stored key
+        cannot be opened with the current secret key).
+      tags: [settings]
+      responses:
+        "200":
+          description: Both providers.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProviderList"}
+              example:
+                key_storage: encrypted
+                providers:
+                  - {id: openai, display: OpenAI, env_var: OPENAI_API_KEY, key_set: true, key_hint: "••••abcd", source: settings, status: valid}
+                  - {id: mistral, display: Mistral, env_var: MISTRAL_API_KEY, key_set: false, key_hint: null, source: null, status: missing}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/settings/models:
+    get:
+      operationId: getModelCatalogue
+      summary: The models a person may choose, with their prices
+      description: Only models with a price are offered, because a model with no price cannot be held to the cost cap. `key_ready` is true when the model's provider has a key.
+      tags: [settings]
+      responses:
+        "200":
+          description: The catalogue, OpenAI first, then by name.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ModelCatalogue"}
+              example:
+                models:
+                  - {provider: openai, model: gpt-4o, input_per_1m: 2.5, output_per_1m: 10.0, key_ready: true}
+                  - {provider: mistral, model: mistral-small-latest, input_per_1m: 0.2, output_per_1m: 0.6, key_ready: false}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/settings/providers/{providerId}/key:
+    parameters: [{$ref: "#/components/parameters/ProviderId"}]
+    put:
+      operationId: putProviderKey
+      summary: Type in a provider's key
+      description: |
+        The key is checked with the provider first. One the provider rejects is refused (422
+        `key_rejected`) and not kept. One that cannot be checked (provider unreachable, or a key
+        not allowed to list models) is kept and shown as `unverified`. It is stored encrypted when
+        `WORKBENCH_SECRET_KEY` is set. The key is never returned, logged or sent to a model. A
+        key typed here wins over the provider's environment variable.
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProviderKeyBody"}
+            example: {api_key: "sk-..."}
+      responses:
+        "200":
+          description: The provider as it now stands.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProviderView"}
+              example: {id: openai, display: OpenAI, env_var: OPENAI_API_KEY, key_set: true, key_hint: "••••abcd", source: settings, status: valid}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: deleteProviderKey
+      summary: Remove a key typed in Settings
+      description: Only a key typed in Settings is removed; a key from the environment is never touched. The provider falls back to the environment's key if there is one. 404 when no key was typed.
+      tags: [settings]
+      responses:
+        "200":
+          description: The provider as it now stands.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProviderView"}
+              example: {id: openai, display: OpenAI, env_var: OPENAI_API_KEY, key_set: false, key_hint: null, source: null, status: missing}
+        "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/settings/providers/{providerId}/verify:
+    parameters: [{$ref: "#/components/parameters/ProviderId"}]
+    post:
+      operationId: verifyProviderKey
+      summary: Check the key in use for a provider again
+      description: 409 when the provider has no key to check.
+      tags: [settings]
+      responses:
+        "200":
+          description: The provider with the fresh result.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProviderView"}
+              example: {id: openai, display: OpenAI, env_var: OPENAI_API_KEY, key_set: true, key_hint: "••••abcd", source: settings, status: valid}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/model-config:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: getModelConfig
+      summary: Which model each stage of the project asks
+      description: |
+        A default for the project and optional overrides by stage, for the five stages that use a
+        model (journey, code, fmea, sli, slo). `configured` is false until a person saves a choice;
+        until then `default` is the first provider with a key (or `WORKBENCH_MODEL`), and `null` when
+        no provider has a key. `effective` says what each model stage would really use and what it
+        costs per million tokens.
+      tags: [settings]
+      responses:
+        "200":
+          description: The project's choice.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ModelConfigView"}
+              example:
+                configured: true
+                default: {provider: openai, model: gpt-4o-mini}
+                stages:
+                  code: {provider: openai, model: gpt-4o}
+                  fmea: {provider: openai, model: gpt-4o}
+                effective:
+                  - {stage: journey, provider: openai, model: gpt-4o-mini, overridden: false, input_per_1m: 0.15, output_per_1m: 0.6}
+                  - {stage: code, provider: openai, model: gpt-4o, overridden: true, input_per_1m: 2.5, output_per_1m: 10.0}
+                  - {stage: fmea, provider: openai, model: gpt-4o, overridden: true, input_per_1m: 2.5, output_per_1m: 10.0}
+                  - {stage: sli, provider: openai, model: gpt-4o-mini, overridden: false, input_per_1m: 0.15, output_per_1m: 0.6}
+                  - {stage: slo, provider: openai, model: gpt-4o-mini, overridden: false, input_per_1m: 0.15, output_per_1m: 0.6}
+        "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      operationId: putModelConfig
+      summary: Choose the project's default model and per-stage overrides
+      description: |
+        Every model must be in the catalogue (422 otherwise) and every provider used must have a key
+        (409 `missing_api_key`). A stage that does not use a model cannot be given one (422). The
+        whole choice is replaced; a stage left out uses the default.
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ModelConfigBody"}
+            example:
+              default: {provider: openai, model: gpt-4o-mini}
+              stages:
+                code: {provider: openai, model: gpt-4o}
+                fmea: {provider: openai, model: gpt-4o}
+      responses:
+        "200":
+          description: The project's choice as saved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ModelConfigView"}
+              example:
+                configured: true
+                default: {provider: openai, model: gpt-4o-mini}
+                stages: {code: {provider: openai, model: gpt-4o}}
+                effective:
+                  - {stage: journey, provider: openai, model: gpt-4o-mini, overridden: false, input_per_1m: 0.15, output_per_1m: 0.6}
+                  - {stage: code, provider: openai, model: gpt-4o, overridden: true, input_per_1m: 2.5, output_per_1m: 10.0}
+                  - {stage: fmea, provider: openai, model: gpt-4o-mini, overridden: false, input_per_1m: 0.15, output_per_1m: 0.6}
+                  - {stage: sli, provider: openai, model: gpt-4o-mini, overridden: false, input_per_1m: 0.15, output_per_1m: 0.6}
+                  - {stage: slo, provider: openai, model: gpt-4o-mini, overridden: false, input_per_1m: 0.15, output_per_1m: 0.6}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
   /api/projects/{projectId}/simulations:
     parameters: [{$ref: "#/components/parameters/ProjectId"}]
     post:
@@ -1101,6 +1276,7 @@ components:
     FailureModeId: {name: failureModeId, in: path, required: true, schema: {type: string, minLength: 1}}
     SliId: {name: sliId, in: path, required: true, schema: {type: string, minLength: 1}}
     SloId: {name: sloId, in: path, required: true, schema: {type: string, minLength: 1}}
+    ProviderId: {name: providerId, in: path, required: true, schema: {type: string, enum: [openai, mistral]}}
     SimulationId: {name: simulationId, in: path, required: true, schema: {type: string, minLength: 1}}
     ComponentId: {name: componentId, in: path, required: true, schema: {type: string, minLength: 1}}
     RuleId: {name: ruleId, in: path, required: true, schema: {type: string, minLength: 1}}
@@ -1535,6 +1711,88 @@ components:
         evidence: {type: array, items: {$ref: "#/components/schemas/EvidenceNode"}}
 
     # ---- Simulation, SLO and dashboard
+    ProviderView:
+      type: object
+      additionalProperties: false
+      required: [id, display, env_var, key_set, key_hint, source, status]
+      properties:
+        id: {type: string, enum: [openai, mistral]}
+        display: {type: string}
+        env_var: {type: string, description: The environment variable the provider's key may be set in instead.}
+        key_set: {type: boolean}
+        key_hint: {type: [string, "null"], description: Dots and the last four characters. Never the key.}
+        source: {type: [string, "null"], enum: [settings, environment, null]}
+        status: {type: string, enum: [missing, unchecked, valid, invalid, unverified, undecryptable]}
+    ProviderList:
+      type: object
+      additionalProperties: false
+      required: [key_storage, providers]
+      properties:
+        key_storage: {type: string, enum: [encrypted, plaintext], description: Whether keys typed in Settings are kept encrypted.}
+        providers: {type: array, items: {$ref: "#/components/schemas/ProviderView"}}
+    ProviderKeyBody:
+      type: object
+      additionalProperties: false
+      required: [api_key]
+      properties:
+        api_key: {type: string, minLength: 1, writeOnly: true}
+    ModelEntry:
+      type: object
+      additionalProperties: false
+      required: [provider, model, input_per_1m, output_per_1m, key_ready]
+      properties:
+        provider: {type: string, enum: [openai, mistral]}
+        model: {type: string}
+        input_per_1m: {type: number, minimum: 0, description: USD per million input tokens.}
+        output_per_1m: {type: number, minimum: 0, description: USD per million output tokens.}
+        key_ready: {type: boolean}
+    ModelCatalogue:
+      type: object
+      additionalProperties: false
+      required: [models]
+      properties:
+        models: {type: array, items: {$ref: "#/components/schemas/ModelEntry"}}
+    ModelChoice:
+      type: object
+      additionalProperties: false
+      required: [provider, model]
+      properties:
+        provider: {type: string, enum: [openai, mistral]}
+        model: {type: string, minLength: 1}
+    ModelConfigBody:
+      type: object
+      additionalProperties: false
+      required: [default]
+      properties:
+        default: {$ref: "#/components/schemas/ModelChoice"}
+        stages:
+          type: object
+          description: Overrides by stage, for journey, code, fmea, sli and slo.
+          propertyNames: {enum: [journey, code, fmea, sli, slo]}
+          additionalProperties: {$ref: "#/components/schemas/ModelChoice"}
+    EffectiveModel:
+      type: object
+      additionalProperties: false
+      required: [stage, provider, model, overridden, input_per_1m, output_per_1m]
+      properties:
+        stage: {type: string, enum: [journey, code, fmea, sli, slo]}
+        provider: {type: string, enum: [openai, mistral]}
+        model: {type: string}
+        overridden: {type: boolean}
+        input_per_1m: {type: [number, "null"]}
+        output_per_1m: {type: [number, "null"]}
+    ModelConfigView:
+      type: object
+      additionalProperties: false
+      required: [configured, default, stages, effective]
+      properties:
+        configured: {type: boolean, description: False until a person saves a choice.}
+        default:
+          anyOf: [{$ref: "#/components/schemas/ModelChoice"}, {type: "null"}]
+        stages:
+          type: object
+          additionalProperties: {$ref: "#/components/schemas/ModelChoice"}
+        effective: {type: array, items: {$ref: "#/components/schemas/EffectiveModel"}}
     SimulationCreate:
       type: object
       additionalProperties: false

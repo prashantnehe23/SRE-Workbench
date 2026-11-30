@@ -3,6 +3,7 @@ name = "server"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+default-run = "server"
 license.workspace = true
 
 [lints]

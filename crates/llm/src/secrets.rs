@@ -48,7 +48,7 @@ impl fmt::Display for SecretError {
         match self {
             Self::InvalidSecretKey => write!(
                 f,
-                "{SECRET_VAR} is not a valid key. Generate one with `cargo run -p server -- generate-secret-key`"
+                "{SECRET_VAR} is not a valid key. Generate one with `cargo run -p server --bin generate-secret-key`"
             ),
             Self::NoSecretKey => write!(f, "a stored key is encrypted but {SECRET_VAR} is not set"),
             Self::WrongSecretKey => write!(

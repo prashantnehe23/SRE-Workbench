@@ -128,8 +128,8 @@ fn nothing_prints_to_the_console_except_through_the_logger() {
         files.len()
     );
     // `conformance.rs` is test-support code that reports timings and never handles secrets; a build
-    // script must print `cargo:` directives to cargo. The logger alone may touch stderr or the
-    // panic hook.
+    // script must print `cargo:` directives to cargo; `generate-secret-key.rs` prints a key it has
+    // just made, once, which is its whole job. The logger alone may touch stderr or the panic hook.
     let print_macros = ["println!", "eprintln!", "print!(", "eprint!(", "dbg!("];
     let channels = [
         "stdout()",
@@ -145,7 +145,10 @@ fn nothing_prints_to_the_console_except_through_the_logger() {
             .to_string_lossy()
             .replace('\\', "/");
         let text = std::fs::read_to_string(&file).unwrap();
-        if !(rel.ends_with("graph/src/conformance.rs") || rel.ends_with("server/build.rs")) {
+        if !(rel.ends_with("graph/src/conformance.rs")
+            || rel.ends_with("server/build.rs")
+            || rel.ends_with("server/src/bin/generate-secret-key.rs"))
+        {
             for needle in print_macros {
                 assert!(
                     !text.contains(needle),

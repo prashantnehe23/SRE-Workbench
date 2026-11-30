@@ -32,6 +32,16 @@ async fn run(log: &Arc<Logger>, keys: &ProviderKeys) -> Result<(), Box<dyn std::
             Err(missing) => log.warn(missing),
         }
     }
+    match llm::secrets::Vault::from_env(|n| std::env::var(n).ok()) {
+        Ok(vault) if vault.storage() == llm::secrets::Storage::Encrypted => {
+            log.info("keys typed in Settings are stored encrypted");
+        }
+        Ok(_) => log.warn(
+            "WORKBENCH_SECRET_KEY is not set: keys typed in Settings are stored as typed. Fine for a \
+             local trial; for anything else run `cargo run -p server --bin generate-secret-key` and set it",
+        ),
+        Err(e) => return Err(e.to_string().into()),
+    }
     let data_dir = std::env::var_os("WORKBENCH_DATA_DIR")
         .map_or_else(|| PathBuf::from("workbench-data"), PathBuf::from);
     log.info(format!("data directory: {}", data_dir.display()));

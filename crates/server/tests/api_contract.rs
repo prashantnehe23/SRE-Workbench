@@ -91,6 +91,7 @@ fn sample(name: &str) -> &'static str {
         "componentId" => "component1",
         "ruleId" => "rule1",
         "position" => "1",
+        "providerId" => "openai",
         other => panic!("no sample value for path parameter `{other}`"),
     }
 }
@@ -595,29 +596,72 @@ fn no_schema_has_a_field_that_could_hold_a_secret() {
             _ => {}
         }
     }
+    // The one exception, made on purpose (the owner chose to type provider keys into Settings, as
+    // in the `fmea-automation` repository): the request body that carries a key IN. It is allowed
+    // only as a write-only field of that one schema, and that schema may appear only in a request
+    // body: no response and no other schema can ever hold a key (R12). Checked below.
+    const SECRET_IN: (&str, &str) = ("ProviderKeyBody", "api_key");
     let doc = doc();
-    let mut fields = Vec::new();
-    names(&doc["components"]["schemas"], &mut fields);
-    assert!(fields.len() > 100);
-    for f in fields {
-        let lower = f.to_lowercase();
-        let secretish = [
-            "api_key",
-            "apikey",
-            "secret",
-            "password",
-            "passwd",
-            "credential",
-            "authorization",
-            "bearer",
-            "private_key",
-            "access_key",
-        ]
-        .iter()
-        .any(|w| lower.contains(w));
-        assert!(
-            !secretish,
-            "schema field `{f}` looks like it could carry a secret"
-        );
+    let schemas = doc["components"]["schemas"].as_object().unwrap();
+    let mut total = 0;
+    for (schema, body) in schemas {
+        let mut fields = Vec::new();
+        names(body, &mut fields);
+        total += fields.len();
+        for f in fields {
+            if (schema.as_str(), f.as_str()) == SECRET_IN {
+                continue;
+            }
+            let lower = f.to_lowercase();
+            let secretish = [
+                "api_key",
+                "apikey",
+                "secret",
+                "password",
+                "passwd",
+                "credential",
+                "authorization",
+                "bearer",
+                "private_key",
+                "access_key",
+            ]
+            .iter()
+            .any(|w| lower.contains(w));
+            assert!(
+                !secretish,
+                "schema field `{schema}.{f}` looks like it could carry a secret"
+            );
+        }
+    }
+    assert!(total > 100);
+
+    // The exception is write-only...
+    assert_eq!(
+        doc["components"]["schemas"][SECRET_IN.0]["properties"][SECRET_IN.1]["writeOnly"], true,
+        "the key field must be marked writeOnly"
+    );
+    // ...and the schema is used for nothing but a request body.
+    let others = {
+        let mut copy = schemas.clone();
+        copy.remove(SECRET_IN.0);
+        serde_json::to_string(&copy).unwrap()
+    };
+    assert!(
+        !others.contains(SECRET_IN.0),
+        "another schema refers to {}",
+        SECRET_IN.0
+    );
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, op) in item.as_object().unwrap() {
+            if let Some(responses) = op.get("responses") {
+                assert!(
+                    !serde_json::to_string(responses)
+                        .unwrap()
+                        .contains(SECRET_IN.0),
+                    "{method} {path} answers with {}",
+                    SECRET_IN.0
+                );
+            }
+        }
     }
 }

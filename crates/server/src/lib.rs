@@ -121,18 +121,25 @@ pub fn startup(
 ) -> Result<(Router, Vec<(String, pipeline::stage::Recovered)>), workspace::WorkspaceError> {
     let workspace = Arc::new(workspace::FsWorkspace::open(data_dir)?);
     let recovered = workspace.recover_all(now)?;
-    // The model the stages ask: from the keys in `keys` and `WORKBENCH_MODEL`. None, and the
-    // endpoints that need a model answer 503, when no provider has a key.
-    let setting = std::env::var("WORKBENCH_MODEL").ok();
-    let models = models::EnvModels::new(keys.clone(), setting.as_deref()).map_err(|e| {
-        workspace::WorkspaceError::Failed {
-            context: "choose the model".into(),
+    // Model settings: keys typed in Settings (encrypted when WORKBENCH_SECRET_KEY is set) and the
+    // environment's, and each project's model choice, all resolved on every call. With no key
+    // anywhere the stages that need a model answer 503 `model_not_configured`.
+    let env = |name: &str| std::env::var(name).ok();
+    let vault =
+        llm::secrets::Vault::from_env(env).map_err(|e| workspace::WorkspaceError::Failed {
+            context: "read the secret key".into(),
             message: e.to_string(),
-        }
-    })?;
-    if let Some(models) = models {
-        workspace.set_models(Arc::new(models))?;
-    }
+        })?;
+    let settings = Arc::new(
+        settings::SettingsService::new(workspace.db_path(), vault, Arc::new(env)).map_err(|e| {
+            workspace::WorkspaceError::Failed {
+                context: "open model settings".into(),
+                message: e.to_string(),
+            }
+        })?,
+    );
+    workspace.set_settings(settings.clone())?;
+    workspace.set_models(Arc::new(models::StoredModels::new(settings)))?;
     Ok((build_app(keys, workspace), recovered))
 }
 
