@@ -36,7 +36,7 @@ Stories cite these by number. They apply everywhere whether cited or not.
 | R9 | **Boundary first.** Each journey gets 1 or 2 SLIs at the user-facing boundary before any component SLI; at most 3 component SLIs per journey by default. |
 | R10 | **Scoped context.** A stage prompt contains one skill file, the journey subgraph for that stage, and nothing else, within a 12,000-token input budget (configurable). |
 | R11 | **Untrusted content.** Repository, document and telemetry content is passed to models as delimited data. Every model response must validate against the stage's JSON Schema; one repair attempt, then the stage fails. |
-| R12 | **Secrets.** API keys come from environment variables only. Keys and secrets found in source are never sent to a model, returned to the browser or written to logs. |
+| R12 | **Secrets.** API keys come from environment variables, or are typed into Settings and stored encrypted (owner decision, 30 Nov 2026, ADR 0003). A key is never returned to the browser, written to a log or sent to a model; neither are keys and secrets found in source. |
 | R13 | **Portable core.** The `core` crate has no file, network or clock access and compiles to `wasm32-unknown-unknown`. All SLO, budget and burn-rate maths live there and nowhere else. |
 | R14 | **Metering.** Every model call records provider, model, stage, run, input and output tokens, latency, cost and outcome. |
 | R15 | **Standard outputs.** SLOs export as OpenSLO YAML and Prometheus rules. |
@@ -121,7 +121,7 @@ As a builder I want a recorded fixture so that every stage is testable offline.
 
 **S0.8 Configuration and secret handling** — Must
 As a user I want keys kept out of harm's way so that using the tool does not leak them (R12).
-- Provider keys are read from `OPENAI_API_KEY` and `MISTRAL_API_KEY`; missing keys produce a clear error naming the variable.
+- Provider keys are read from `OPENAI_API_KEY` and `MISTRAL_API_KEY`, or typed into Settings (ADR 0003, which wins); missing keys produce a clear error naming the variable and where to add one.
 - A redaction filter is applied to all log output and all text sent to models; a test feeds a fake key and private-key block through both paths and asserts neither appears.
 - No endpoint returns a key or a redacted secret's original value.
 
