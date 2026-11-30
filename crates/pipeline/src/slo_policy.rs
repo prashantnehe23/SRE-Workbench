@@ -76,19 +76,13 @@ pub fn draft(record: &SloRecord) -> String {
         people.join(", ")
     };
     let alerts: Vec<String> = BURN_ALERTS.iter().map(alert_line).collect();
-    format!(
-        "Error budget policy for {name}\\n\\n\\
-{intro}\\n\\n\\
-When the budget is spent\\n\\
-- Development: stop releasing new features that touch this service. Only reliability fixes and security patches go out until the budget has recovered.\\n\\
-- Operations: review each incident that spent the budget, fix the alerts and runbooks that failed, and report what changed to the people named under Escalation.\\n\\n\\
-When the budget goes unspent\\n\\
-- If less than half of the budget was used in each of three {WINDOW_DAYS}-day windows in a row, the people who agreed this SLO choose between two options: raise the target, so users get a more reliable service; or spend the spare budget on change velocity, by shipping more often and running riskier experiments.\\n\\n\\
-Escalation\\n\\
-{}\\n\\
-- If the budget is spent, tell {people}.\\n\\n\\
-Review\\n\\
-- Review this policy and the target every quarter, and after any incident that spends more than half of the budget. Reviewers: {people}. A changed policy is approved again by named people before it counts.",
-        alerts.join("\\n")
-    )
+    let sections = [
+        format!("Error budget policy for {name}"),
+        intro,
+        "When the budget is spent\n- Development: stop releasing new features that touch this service. Only reliability fixes and security patches go out until the budget has recovered.\n- Operations: review each incident that spent the budget, fix the alerts and runbooks that failed, and report what changed to the people named under Escalation.".to_owned(),
+        format!("When the budget goes unspent\n- If less than half of the budget was used in each of three {WINDOW_DAYS}-day windows in a row, the people who agreed this SLO choose between two options: raise the target, so users get a more reliable service; or spend the spare budget on change velocity, by shipping more often and running riskier experiments."),
+        format!("Escalation\n{}\n- If the budget is spent, tell {people}.", alerts.join("\n")),
+        format!("Review\n- Review this policy and the target every quarter, and after any incident that spends more than half of the budget. Reviewers: {people}. A changed policy is approved again by named people before it counts."),
+    ];
+    sections.join("\n\n")
 }

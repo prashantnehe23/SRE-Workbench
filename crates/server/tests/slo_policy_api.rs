@@ -169,37 +169,48 @@ async fn a_draft_covers_what_happens_when_the_budget_is_spent_unspent_escalation
     let (s, v) = call(&w.app, "GET", &w.draft_uri(), None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let draft = v["draft"].as_str().unwrap();
+    assert!(
+        !draft.contains('\\'),
+        "literal backslash in the draft:\n{draft}"
+    );
+    let lines: Vec<&str> = draft.lines().collect();
+    assert_eq!(lines[0], "Error budget policy for Buy latency", "{draft}");
     for heading in [
         "When the budget is spent",
         "When the budget goes unspent",
         "Escalation",
         "Review",
     ] {
-        assert!(draft.contains(heading), "no section `{heading}`:\n{draft}");
+        assert_eq!(
+            lines.iter().filter(|l| **l == heading).count(),
+            1,
+            "heading `{heading}` must be on its own line:\n{draft}"
+        );
     }
-    // The spent-budget section gives actions to both development and operations.
-    let spent = draft.split("When the budget goes unspent").next().unwrap();
-    assert!(
-        spent.contains("Development") && spent.contains("Operations"),
-        "{spent}"
+    let section = |from: &str, to: Option<&str>| -> Vec<String> {
+        let start = lines.iter().position(|l| *l == from).unwrap() + 1;
+        let end = to.map_or(lines.len(), |t| lines.iter().position(|l| *l == t).unwrap());
+        lines[start..end]
+            .iter()
+            .filter(|l| !l.is_empty())
+            .map(|l| l.to_string())
+            .collect()
+    };
+    let spent = section(
+        "When the budget is spent",
+        Some("When the budget goes unspent"),
     );
-    // The unspent section offers both ways forward.
-    let unspent = draft
-        .split("When the budget goes unspent")
-        .nth(1)
-        .unwrap()
-        .split("Escalation")
-        .next()
-        .unwrap();
-    assert!(
-        unspent.to_lowercase().contains("raise the target"),
-        "{unspent}"
-    );
-    assert!(
-        unspent.to_lowercase().contains("change velocity")
-            || unspent.to_lowercase().contains("ship"),
-        "{unspent}"
-    );
+    assert_eq!(spent.len(), 2, "{spent:?}");
+    assert!(spent[0].starts_with("- Development:"), "{spent:?}");
+    assert!(spent[1].starts_with("- Operations:"), "{spent:?}");
+    let unspent = section("When the budget goes unspent", Some("Escalation"));
+    assert_eq!(unspent.len(), 1, "{unspent:?}");
+    assert!(unspent[0].contains("less than half"), "{unspent:?}");
+    assert!(unspent[0].contains("raise the target"), "{unspent:?}");
+    assert!(unspent[0].contains("change velocity"), "{unspent:?}");
+    let review = section("Review", None);
+    assert_eq!(review.len(), 1, "{review:?}");
+    assert!(review[0].contains("every quarter"), "{review:?}");
 }
 
 #[tokio::test]
@@ -210,10 +221,37 @@ async fn the_draft_is_written_from_the_slos_own_numbers_and_the_people_who_agree
     // 99.5% over 30 days: 0.5% of valid events, 216 minutes of full outage (computed in core).
     assert!(draft.contains("99.5%"), "{draft}");
     assert!(draft.contains("216 minutes"), "{draft}");
-    // The alert thresholds are the standard three.
-    for t in ["14.4", "6", "1 hour", "6 hours", "3 days"] {
-        assert!(draft.contains(t), "missing {t}:\n{draft}");
+    // The three alerts, each on its own line, built from core's table.
+    let lines: Vec<&str> = draft.lines().collect();
+    let esc = lines.iter().position(|l| *l == "Escalation").unwrap() + 1;
+    let alerts = &lines[esc..esc + 3];
+    for (line, a) in alerts.iter().zip(sre_core::budget::BURN_ALERTS.iter()) {
+        let who = match a.severity {
+            sre_core::budget::Severity::Page => "- Page the on-call engineer",
+            sre_core::budget::Severity::Ticket => "- Open a ticket for the owning team",
+        };
+        assert!(line.starts_with(who), "{line}");
+        assert!(
+            line.contains(&format!("{} times faster", a.burn_rate)),
+            "{line}"
+        );
     }
+    assert!(
+        alerts[0].contains("over 1 hour") && alerts[0].contains("last 5 minutes"),
+        "{alerts:?}"
+    );
+    assert!(
+        alerts[1].contains("over 6 hours") && alerts[1].contains("last 30 minutes"),
+        "{alerts:?}"
+    );
+    assert!(
+        alerts[2].contains("over 3 days") && alerts[2].contains("last 6 hours"),
+        "{alerts:?}"
+    );
+    assert!(
+        lines[esc + 3].starts_with("- If the budget is spent, tell Alex Rivera"),
+        "{draft}"
+    );
     // Who to tell is who agreed it.
     assert!(
         draft.contains("Alex Rivera") && draft.contains("Sam Okafor"),
