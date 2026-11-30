@@ -15,6 +15,7 @@ jsonschema = { version = "0.63", default-features = false }
 serde_json = "1"
 sha2 = "0.11"
 ureq = { version = "3", features = ["json"] }
+fernet = { version = "0.2.2", default-features = false, features = ["rustcrypto"] }
 
 [dev-dependencies]
 tempfile = "3"

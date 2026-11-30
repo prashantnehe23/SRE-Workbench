@@ -12,5 +12,7 @@ pub mod openai;
 pub mod price;
 pub mod provider;
 pub mod replay;
+pub mod secrets;
 pub mod select;
 pub mod structured;
+pub mod verify;
