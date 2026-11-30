@@ -571,7 +571,10 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
         let mut st = sql
             .prepare("SELECT end_unix_nano - start_unix_nano FROM spans WHERE service = 'payment' AND kind IN ('server', 'consumer')")
             .unwrap();
-        st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     };
     let errors: i64 = sql
         .query_row(
@@ -584,7 +587,11 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     durations.sort_unstable();
     let n = durations.len();
     assert_eq!(pay["requests"].as_u64().unwrap(), n as u64, "{pay}");
-    assert_eq!(pay["error_rate"].as_f64().unwrap(), errors as f64 / n as f64, "{pay}");
+    assert_eq!(
+        pay["error_rate"].as_f64().unwrap(),
+        errors as f64 / n as f64,
+        "{pay}"
+    );
     let p95 = durations[(n * 95).div_ceil(100) - 1] as f64 / 1_000_000.0;
     assert_eq!(pay["p95_ms"].as_f64().unwrap(), p95, "{pay}");
     // Failure-mode badges equal core's bands over the approved failure modes, by service.
