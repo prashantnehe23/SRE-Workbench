@@ -295,7 +295,7 @@ fn start_sli(
     Ok(state_json(run_id, &state))
 }
 
-fn parse_decision(verdict: Verdict, body: &[u8]) -> Result<Decision, Box<ApiError>> {
+pub(crate) fn parse_decision(verdict: Verdict, body: &[u8]) -> Result<Decision, Box<ApiError>> {
     let invalid =
         |issues: &[(&str, String)]| ApiError::invalid_request("the decision is not valid", issues);
     let parsed: DecisionBody =
@@ -332,7 +332,7 @@ fn state_json(run_id: &str, state: &StageState) -> Value {
     })
 }
 
-fn workspace_error(e: WorkspaceError) -> Box<ApiError> {
+pub(crate) fn workspace_error(e: WorkspaceError) -> Box<ApiError> {
     Box::new(match e {
         WorkspaceError::NoSuchProject(_) | WorkspaceError::NoRun(_) => {
             ApiError::not_found(e.to_string())
@@ -341,7 +341,7 @@ fn workspace_error(e: WorkspaceError) -> Box<ApiError> {
     })
 }
 
-fn gate_error(e: GateError) -> Box<ApiError> {
+pub(crate) fn gate_error(e: GateError) -> Box<ApiError> {
     Box::new(match e {
         GateError::InvalidDecision { reason } => {
             ApiError::invalid_request("the decision is not valid", &[("body", reason)])

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../App";
 import type { FmeaRow } from "../api/types";
-import { errorExample, example, mockApi } from "../test-support/contract";
+import { errorExample, example, gatesFor, mockApi } from "../test-support/contract";
 import { sortRows } from "./model";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -66,7 +66,8 @@ function api(opts: { status?: string; start?: { status: number; body: unknown } 
       status = "awaiting_approval";
       return { status: 202, body: { stage: "fmea", run_id: "r", status, failure_reason: null, updated_at: 1 } };
     }
-    if (p === "/api/projects/p1/stages/fmea/approve" && method === "POST") {
+    if (p === "/api/projects/p1/steps" && method === "GET") return { status: 200, body: gatesFor("fmea", status === "approved") };
+    if (p === "/api/projects/p1/steps/fmea/approve" && method === "POST") {
       status = "approved";
       return { status: 200, body: { stage: "fmea", run_id: "r", status, failure_reason: null, updated_at: 1 } };
     }
@@ -153,14 +154,14 @@ describe("FMEA screen", () => {
   it("approves with a named person, a role and an optional comment", async () => {
     const mock = api();
     render(<App />);
-    const form = await screen.findByRole("form", { name: "Approve the FMEA" });
-    const button = within(form).getByRole("button", { name: "Approve FMEA" }) as HTMLButtonElement;
+    const form = await screen.findByRole("form", { name: "Approve Failure modes" });
+    const button = within(form).getByRole("button", { name: "Approve" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    fireEvent.change(within(form).getByLabelText("Approver name"), { target: { value: "Sam" } });
+    fireEvent.change(within(form).getByLabelText("Your name"), { target: { value: "Sam" } });
     fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "development" } });
     fireEvent.change(within(form).getByLabelText("Comment (optional)"), { target: { value: "Looks right" } });
     fireEvent.click(button);
-    await waitFor(() => expect(mock.calls).toContain("POST /api/projects/p1/stages/fmea/approve"));
+    await waitFor(() => expect(mock.calls).toContain("POST /api/projects/p1/steps/fmea/approve"));
     expect(mock.bodies.find((b) => b.call.includes("/approve"))?.body).toEqual({
       approver_name: "Sam",
       approver_role: "development",
@@ -186,7 +187,7 @@ describe("FMEA screen", () => {
     api({ status: "pending" });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Run the FMEA" }));
-    expect(await screen.findByRole("form", { name: "Approve the FMEA" })).toBeTruthy();
+    expect(await screen.findByRole("form", { name: "Approve Failure modes" })).toBeTruthy();
   });
 });
 

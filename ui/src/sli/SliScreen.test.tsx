@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { errorExample, example, mockApi } from "../test-support/contract";
+import { errorExample, example, gatesFor, mockApi } from "../test-support/contract";
 
 const drawn: { elements: unknown[][]; fail: string | null } = {
   elements: [],
@@ -147,7 +147,8 @@ function api(
         },
       };
     }
-    if (p === "/api/projects/p1/stages/sli/approve" && method === "POST") {
+    if (p === "/api/projects/p1/steps" && method === "GET") return { status: 200, body: gatesFor("sli", status === "approved") };
+    if (p === "/api/projects/p1/steps/sli/approve" && method === "POST") {
       status = "approved";
       return {
         status: 200,
@@ -400,12 +401,10 @@ describe("SLI review screen", () => {
   it("approves with a named person, a role and a comment", async () => {
     const mock = api();
     render(<App />);
-    const form = await screen.findByRole("form", { name: "Approve the SLIs" });
-    const button = within(form).getByRole("button", {
-      name: "Approve SLIs",
-    }) as HTMLButtonElement;
+    const form = await screen.findByRole("form", { name: "Approve SLIs" });
+    const button = within(form).getByRole("button", { name: "Approve" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    fireEvent.change(within(form).getByLabelText("Approver name"), {
+    fireEvent.change(within(form).getByLabelText("Your name"), {
       target: { value: "Sam" },
     });
     fireEvent.change(within(form).getByLabelText("Comment (optional)"), {
@@ -413,7 +412,7 @@ describe("SLI review screen", () => {
     });
     fireEvent.click(button);
     await waitFor(() =>
-      expect(mock.calls).toContain("POST /api/projects/p1/stages/sli/approve"),
+      expect(mock.calls).toContain("POST /api/projects/p1/steps/sli/approve"),
     );
     expect(mock.bodies.find((b) => b.call.includes("/approve"))?.body).toEqual({
       approver_name: "Sam",

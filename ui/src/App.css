@@ -223,3 +223,25 @@ tr.fact[data-trust="proposed"] > td:not(.computed-cell) { background: var(--ai-s
 .computed { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0 0.35rem; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); font-style: normal; }
 .computed-tag { font-size: 0.68rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .computed-note { margin: 0.25rem 0; color: var(--muted); font-size: 0.85rem; }
+
+/* S13.2: the step strip and the gate card, as in the redesign. */
+.life { display: flex; align-items: stretch; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+.life a { flex: 1 1 0; min-width: 7.5rem; display: flex; flex-direction: column; gap: 2px; padding: 0.6rem 0.9rem; text-decoration: none; color: var(--text-2); border-right: 1px solid var(--line); position: relative; min-height: 44px; }
+.life a:last-child { border-right: 0; }
+.life a.on { background: var(--accent-soft); color: var(--fg); }
+.life a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); }
+.lname { font-weight: 650; color: var(--fg); display: flex; align-items: center; gap: 0.4rem; }
+.lstate { font-size: 0.8rem; color: var(--muted); }
+.lstate[data-state="approved"] { color: var(--done-fg); }
+.lstate[data-state="needs_approval"] { color: var(--warn-fg); font-weight: 600; }
+.lstate[data-state="failed"] { color: var(--bad-fg); font-weight: 600; }
+.gate-card { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.gate-card[data-passed="true"] { border-left-color: var(--done); }
+.gate-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
+.gate-head h3 { margin: 0; }
+.pill { display: inline-flex; align-items: center; font-size: 0.8rem; font-weight: 600; border-radius: 4px; padding: 0.1rem 0.5rem; background: var(--surface-2); color: var(--text-2); }
+.pill.ok { background: var(--done-bg); color: var(--done-fg); }
+.pill.wait { background: var(--warn-bg); color: var(--warn-fg); }
+.blockers { margin: 0; padding-left: 1.2rem; color: var(--warn-fg); }
+.gate-fields { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: flex-end; margin: 0.4rem 0 0.6rem; }
+.gate-fields label { flex-direction: column; align-items: stretch; gap: 0.25rem; }

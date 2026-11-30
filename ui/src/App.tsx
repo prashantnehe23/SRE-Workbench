@@ -13,6 +13,8 @@ import {
 import { WorkbenchNav } from "./shell/Nav";
 import { TopBar } from "./shell/TopBar";
 import { STEPS, stepOf } from "./shell/steps";
+import { StepStrip, currentStep } from "./shell/StepStrip";
+import { GateCard, type GatedStep } from "./shell/GateCard";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
@@ -314,6 +316,11 @@ export default function App() {
           ? stages.error
           : null;
 
+  // The step this page belongs to, if it has a gate (S13.2).
+  const stepHere = route.settings ? undefined : currentStep(route)?.id;
+  const gated: GatedStep | undefined =
+    stepHere && stepHere !== "ingest" ? stepHere : undefined;
+
   return (
     <div className="app">
       <TopBar
@@ -342,6 +349,7 @@ export default function App() {
       <main className="main">
         <div className="main-inner">
           {route.stage && !route.settings && <StepEyebrow stage={route.stage} />}
+          {!route.settings && <StepStrip route={route} stages={stages} navigate={navigate} />}
           {route.settings ? (
             <SettingsScreen api={api} projectId={route.projectId} />
           ) : route.stage === "journey" && route.projectId ? (
@@ -434,6 +442,15 @@ export default function App() {
               stages={stages}
               projectId={route.projectId}
               navigate={navigate}
+            />
+          )}
+          {gated && route.projectId && (
+            <GateCard
+              api={api}
+              projectId={route.projectId}
+              step={gated}
+              version={stagesVersion}
+              onChanged={() => setStagesVersion((v) => v + 1)}
             />
           )}
         </div>

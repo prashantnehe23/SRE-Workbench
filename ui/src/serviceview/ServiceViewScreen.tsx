@@ -4,7 +4,6 @@ import type { ApiError, CriticalityLabel, ServiceCriticality, ServiceViewData, S
 import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { drawGraph } from "../topology/graph";
-import { Approve } from "../stages/Approve";
 import { INPUT_TEXT, labelLine, LABEL_TEXT, score, toElements } from "./model";
 
 function Problem({ error }: { error: ApiError }) {
@@ -247,14 +246,7 @@ function Loaded({
       ) : stageStatus === "approved" ? (
         <p className="muted">Approved. The labels are fixed.</p>
       ) : stageStatus === "awaiting_approval" ? (
-        <Approve
-          api={api}
-          projectId={projectId}
-          stage="service_view"
-          label="service view"
-          consequence="Approving makes this ranking, with your overrides, what the next stage works from."
-          onDone={onChanged}
-        />
+        <p className="muted">Approve it with the gate card below.</p>
       ) : null}
     </>
   );

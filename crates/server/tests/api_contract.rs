@@ -81,6 +81,7 @@ fn sample(name: &str) -> &'static str {
         "projectId" => "p1",
         "journeyId" => "j1",
         "stage" => "topology",
+        "step" => "topology",
         "failureModeId" => "fm1",
         "sliId" => "sli1",
         "sloId" => "slo1",

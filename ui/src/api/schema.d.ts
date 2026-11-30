@@ -207,6 +207,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The design steps' gates, with what blocks each (S13.2)
+         * @description One entry per design step that has stages, in order: journey; topology (gate 1: topology,
+         *     code, service view); fmea (gate 2); sli (gate 3: SLI, baseline); slo (gate 4). Each says
+         *     which of its stages await approval, which still have to run, whether the gate is passed and
+         *     what blocks approving now. Gates 3 and 4 are judged from records: gate 3 when the SLI stage
+         *     is approved and every approved SLI has a finished baseline, gate 4 when every approved SLI
+         *     has an agreed SLO with a named approver.
+         */
+        get: operations["listSteps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/steps/{step}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                step: components["schemas"]["StepId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a design step's waiting stages (S13.2, R4)
+         * @description A named person approves every stage of the step that is awaiting approval: one approval
+         *     record per stage, each audited, with the same name, role and comment. Refused, with nothing
+         *     recorded: 409 `stage_blocked` when the step before is not passed; 409 `gate_blocked` while a
+         *     blocker remains (the message lists them); 409 `nothing_to_approve` when no stage of the step
+         *     is waiting (gate 4 never has one: its SLOs are agreed on the SLO screen).
+         */
+        post: operations["approveStep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{projectId}/stages/{stage}/reject": {
         parameters: {
             query?: never;
@@ -1238,6 +1292,37 @@ export interface components {
             description: string;
             business_impact: string;
             entry_point: string;
+        };
+        /**
+         * @description A design step that has stages (S13.2). The redesign's Ingest step has none.
+         * @enum {string}
+         */
+        StepId: "journey" | "topology" | "fmea" | "sli" | "slo";
+        StepBlocker: {
+            /** @enum {string} */
+            code: "previous_gate" | "stage_not_run" | "stage_running" | "stage_failed" | "proposed_facts" | "no_approved_sli" | "no_baseline" | "no_slo";
+            /** @description One sentence a person can act on. */
+            message: string;
+            count: number | null;
+            stage: components["schemas"]["Stage"] | null;
+        };
+        StepGate: {
+            step: components["schemas"]["StepId"];
+            label: string;
+            /** @description The gate number; null for the journey. */
+            gate: number | null;
+            stages: components["schemas"]["Stage"][];
+            /** @description What approving the step approves now. */
+            awaiting: components["schemas"]["Stage"][];
+            /** @description Stages of the step not yet run or approved */
+            remaining: components["schemas"]["Stage"][];
+            passed: boolean;
+            /** @description Something is waiting and nothing blocks it. */
+            approvable: boolean;
+            blockers: components["schemas"]["StepBlocker"][];
+        };
+        StepGateList: {
+            steps: components["schemas"]["StepGate"][];
         };
         StageState: {
             stage: components["schemas"]["Stage"];
@@ -2618,6 +2703,182 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["StageState"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listSteps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The gates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "steps": [
+                     *         {
+                     *           "step": "journey",
+                     *           "label": "Journey",
+                     *           "gate": null,
+                     *           "stages": [
+                     *             "journey"
+                     *           ],
+                     *           "awaiting": [],
+                     *           "remaining": [],
+                     *           "passed": true,
+                     *           "approvable": false,
+                     *           "blockers": []
+                     *         },
+                     *         {
+                     *           "step": "topology",
+                     *           "label": "Topology",
+                     *           "gate": 1,
+                     *           "stages": [
+                     *             "topology",
+                     *             "code",
+                     *             "service_view"
+                     *           ],
+                     *           "awaiting": [],
+                     *           "remaining": [],
+                     *           "passed": true,
+                     *           "approvable": false,
+                     *           "blockers": []
+                     *         },
+                     *         {
+                     *           "step": "fmea",
+                     *           "label": "Failure modes",
+                     *           "gate": 2,
+                     *           "stages": [
+                     *             "fmea"
+                     *           ],
+                     *           "awaiting": [
+                     *             "fmea"
+                     *           ],
+                     *           "remaining": [],
+                     *           "passed": false,
+                     *           "approvable": false,
+                     *           "blockers": [
+                     *             {
+                     *               "code": "proposed_facts",
+                     *               "message": "2 failure modes are still proposed: verify or reject them first.",
+                     *               "count": 2,
+                     *               "stage": "fmea"
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "step": "sli",
+                     *           "label": "SLIs",
+                     *           "gate": 3,
+                     *           "stages": [
+                     *             "sli",
+                     *             "baseline"
+                     *           ],
+                     *           "awaiting": [],
+                     *           "remaining": [
+                     *             "sli"
+                     *           ],
+                     *           "passed": false,
+                     *           "approvable": false,
+                     *           "blockers": [
+                     *             {
+                     *               "code": "previous_gate",
+                     *               "message": "Gate 2 (Failure modes) must be passed first.",
+                     *               "count": null,
+                     *               "stage": null
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "step": "slo",
+                     *           "label": "SLOs",
+                     *           "gate": 4,
+                     *           "stages": [
+                     *             "slo"
+                     *           ],
+                     *           "awaiting": [],
+                     *           "remaining": [],
+                     *           "passed": false,
+                     *           "approvable": false,
+                     *           "blockers": [
+                     *             {
+                     *               "code": "previous_gate",
+                     *               "message": "Gate 3 (SLIs) must be passed first.",
+                     *               "count": null,
+                     *               "stage": null
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StepGateList"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    approveStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                step: components["schemas"]["StepId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "approver_name": "Alex Rivera",
+                 *       "approver_role": "sre",
+                 *       "comment": null
+                 *     }
+                 */
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description The step's gate after the approval. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "step": "journey",
+                     *       "label": "Journey",
+                     *       "gate": null,
+                     *       "stages": [
+                     *         "journey"
+                     *       ],
+                     *       "awaiting": [],
+                     *       "remaining": [],
+                     *       "passed": true,
+                     *       "approvable": false,
+                     *       "blockers": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StepGate"];
                 };
             };
             400: components["responses"]["Error"];

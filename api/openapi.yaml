@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.9.0
+  version: 0.10.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -485,6 +485,94 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/StageState"}
               example: {stage: journey, run_id: run1, status: approved, failure_reason: null, updated_at: 1764345600000}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/steps:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: listSteps
+      summary: The design steps' gates, with what blocks each (S13.2)
+      description: |
+        One entry per design step that has stages, in order: journey; topology (gate 1: topology,
+        code, service view); fmea (gate 2); sli (gate 3: SLI, baseline); slo (gate 4). Each says
+        which of its stages await approval, which still have to run, whether the gate is passed and
+        what blocks approving now. Gates 3 and 4 are judged from records: gate 3 when the SLI stage
+        is approved and every approved SLI has a finished baseline, gate 4 when every approved SLI
+        has an agreed SLO with a named approver.
+      tags: [stages]
+      responses:
+        "200":
+          description: The gates.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StepGateList"}
+              example:
+                steps:
+                  - {step: journey, label: Journey, gate: null, stages: [journey], awaiting: [], remaining: [], passed: true, approvable: false, blockers: []}
+                  - {step: topology, label: Topology, gate: 1, stages: [topology, code, service_view], awaiting: [], remaining: [], passed: true, approvable: false, blockers: []}
+                  - step: fmea
+                    label: Failure modes
+                    gate: 2
+                    stages: [fmea]
+                    awaiting: [fmea]
+                    remaining: []
+                    passed: false
+                    approvable: false
+                    blockers:
+                      - {code: proposed_facts, message: "2 failure modes are still proposed: verify or reject them first.", count: 2, stage: fmea}
+                  - step: sli
+                    label: SLIs
+                    gate: 3
+                    stages: [sli, baseline]
+                    awaiting: []
+                    remaining: [sli]
+                    passed: false
+                    approvable: false
+                    blockers:
+                      - {code: previous_gate, message: Gate 2 (Failure modes) must be passed first., count: null, stage: null}
+                  - step: slo
+                    label: SLOs
+                    gate: 4
+                    stages: [slo]
+                    awaiting: []
+                    remaining: []
+                    passed: false
+                    approvable: false
+                    blockers:
+                      - {code: previous_gate, message: Gate 3 (SLIs) must be passed first., count: null, stage: null}
+        "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/steps/{step}/approve:
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {name: step, in: path, required: true, schema: {$ref: "#/components/schemas/StepId"}}
+    post:
+      operationId: approveStep
+      summary: Approve a design step's waiting stages (S13.2, R4)
+      description: |
+        A named person approves every stage of the step that is awaiting approval: one approval
+        record per stage, each audited, with the same name, role and comment. Refused, with nothing
+        recorded: 409 `stage_blocked` when the step before is not passed; 409 `gate_blocked` while a
+        blocker remains (the message lists them); 409 `nothing_to_approve` when no stage of the step
+        is waiting (gate 4 never has one: its SLOs are agreed on the SLO screen).
+      tags: [stages]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Decision"}
+            example: {approver_name: Alex Rivera, approver_role: sre, comment: null}
+      responses:
+        "200":
+          description: The step's gate after the approval.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StepGate"}
+              example: {step: journey, label: Journey, gate: null, stages: [journey], awaiting: [], remaining: [], passed: true, approvable: false, blockers: []}
         "400": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
@@ -1567,6 +1655,44 @@ components:
         entry_point: {type: string, minLength: 1}
 
     # ---- Stages and graph
+    StepId:
+      type: string
+      enum: [journey, topology, fmea, sli, slo]
+      description: A design step that has stages (S13.2). The redesign's Ingest step has none.
+    StepBlocker:
+      type: object
+      additionalProperties: false
+      required: [code, message, count, stage]
+      properties:
+        code:
+          type: string
+          enum: [previous_gate, stage_not_run, stage_running, stage_failed, proposed_facts, no_approved_sli, no_baseline, no_slo]
+        message: {type: string, description: One sentence a person can act on.}
+        count: {type: [integer, "null"], minimum: 0}
+        stage:
+          oneOf:
+            - {$ref: "#/components/schemas/Stage"}
+            - {type: "null"}
+    StepGate:
+      type: object
+      additionalProperties: false
+      required: [step, label, gate, stages, awaiting, remaining, passed, approvable, blockers]
+      properties:
+        step: {$ref: "#/components/schemas/StepId"}
+        label: {type: string}
+        gate: {type: [integer, "null"], minimum: 1, maximum: 4, description: The gate number; null for the journey.}
+        stages: {type: array, items: {$ref: "#/components/schemas/Stage"}}
+        awaiting: {type: array, items: {$ref: "#/components/schemas/Stage"}, description: What approving the step approves now.}
+        remaining: {type: array, items: {$ref: "#/components/schemas/Stage"}, description: Stages of the step not yet run or approved, after the waiting ones.}
+        passed: {type: boolean}
+        approvable: {type: boolean, description: Something is waiting and nothing blocks it.}
+        blockers: {type: array, items: {$ref: "#/components/schemas/StepBlocker"}}
+    StepGateList:
+      type: object
+      additionalProperties: false
+      required: [steps]
+      properties:
+        steps: {type: array, items: {$ref: "#/components/schemas/StepGate"}}
     StageState:
       type: object
       additionalProperties: false

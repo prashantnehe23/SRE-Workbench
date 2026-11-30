@@ -23,6 +23,7 @@ mod slis;
 mod slo_options;
 mod slos;
 mod stages;
+mod steps;
 mod topology;
 pub mod ui;
 pub mod workspace;
@@ -202,6 +203,8 @@ pub fn app_with_shared(
             "getServiceView" => router.on(method, service_view::get),
             "overrideServiceLabel" => router.on(method, service_view::override_label),
             "listStages" => router.on(method, stages::list),
+            "listSteps" => router.on(method, steps::list),
+            "approveStep" => router.on(method, steps::approve),
             "createSlo" => router.on(method, slos::create),
             "listSlos" => router.on(method, slos::list),
             "getSlo" => router.on(method, slos::get),

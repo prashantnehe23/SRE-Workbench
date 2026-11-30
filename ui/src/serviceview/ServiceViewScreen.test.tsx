@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { errorExample, example, mockApi } from "../test-support/contract";
+import { errorExample, example, gatesFor, mockApi } from "../test-support/contract";
 import { nodeSize, toElements } from "./model";
 import type { ServiceViewData } from "../api/types";
 
@@ -70,7 +70,8 @@ function api(opts: { status?: string; get?: { status: number; body: unknown } } 
       status = "awaiting_approval";
       return { status: 202, body: { stage: "service_view", run_id: "r", status, failure_reason: null, updated_at: 1 } };
     }
-    if (p === "/api/projects/p1/stages/service_view/approve" && method === "POST") {
+    if (p === "/api/projects/p1/steps" && method === "GET") return { status: 200, body: gatesFor("topology", status === "approved") };
+    if (p === "/api/projects/p1/steps/topology/approve" && method === "POST") {
       status = "approved";
       return { status: 200, body: { stage: "service_view", run_id: "r", status, failure_reason: null, updated_at: 1 } };
     }
@@ -157,13 +158,13 @@ describe("service view screen", () => {
   it("approves with a named person, their role and an optional comment", async () => {
     const mock = api();
     render(<App />);
-    const form = await screen.findByRole("form", { name: "Approve the service view" });
-    const button = within(form).getByRole("button", { name: "Approve service view" }) as HTMLButtonElement;
+    const form = await screen.findByRole("form", { name: "Approve Topology" });
+    const button = within(form).getByRole("button", { name: "Approve" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    fireEvent.change(within(form).getByLabelText("Approver name"), { target: { value: "Sam" } });
+    fireEvent.change(within(form).getByLabelText("Your name"), { target: { value: "Sam" } });
     fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "business" } });
     fireEvent.click(button);
-    await waitFor(() => expect(mock.calls).toContain("POST /api/projects/p1/stages/service_view/approve"));
+    await waitFor(() => expect(mock.calls).toContain("POST /api/projects/p1/steps/topology/approve"));
     expect(mock.bodies.find((b) => b.call.includes("/approve"))?.body).toEqual({
       approver_name: "Sam",
       approver_role: "business",

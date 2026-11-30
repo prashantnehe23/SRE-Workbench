@@ -51,7 +51,13 @@ export function mockApi(handler: Handler): MockApi {
       api.calls.push(`${request.method} ${url.pathname}`);
       const text = await request.clone().text();
       if (text) api.bodies.push({ call: `${request.method} ${url.pathname}`, body: JSON.parse(text) as unknown });
-      const answer = handler(url, request.method);
+      // The gate card (S13.2) is on every step page: unless a test says otherwise, it reads the
+      // contract's example gates.
+      const answer =
+        handler(url, request.method) ??
+        (request.method === "GET" && /^\/api\/projects\/[^/]+\/steps$/.test(url.pathname)
+          ? { status: 200, body: example("listSteps") }
+          : undefined);
       if (!answer) throw new Error(`unexpected request ${request.method} ${url.pathname}`);
       return new Response(JSON.stringify(answer.body), {
         status: answer.status,
@@ -83,4 +89,16 @@ export function twoProjectsApi(stageStatuses?: Record<string, string[]>): MockAp
     }
     return undefined;
   });
+}
+
+/** The contract's gates (S13.2) with `step` waiting for approval and nothing blocking it, every
+ *  step before it passed; or, with `passed`, that step's gate passed too. */
+export function gatesFor(step: string, passed = false): Json {
+  const list = example("listSteps") as { steps: Json[] };
+  const i = list.steps.findIndex((g) => g.step === step);
+  list.steps.forEach((g, k) => {
+    if (k < i || (k === i && passed)) Object.assign(g, { awaiting: [], remaining: [], passed: true, approvable: false, blockers: [] });
+    else if (k === i) Object.assign(g, { awaiting: [(g.stages as string[])[0]], remaining: [], passed: false, approvable: true, blockers: [] });
+  });
+  return list;
 }

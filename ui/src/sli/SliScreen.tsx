@@ -4,7 +4,6 @@ import type { ApiError, SliList, SliView, StageStatus } from "../api/types";
 import { FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { drawGraph } from "../topology/graph";
-import { Approve } from "../stages/Approve";
 import {
   definition,
   events,
@@ -388,14 +387,7 @@ export function SliScreen({
           Approved. These are the SLIs the team commits to.
         </p>
       ) : stageStatus === "awaiting_approval" ? (
-        <Approve
-          api={api}
-          projectId={projectId}
-          stage="sli"
-          label="SLIs"
-          consequence="Approving commits the team to the SLIs that remain; only approved SLIs go on to the baseline."
-          onDone={changed}
-        />
+        <p className="muted">Approve it with the gate card below.</p>
       ) : null}
     </section>
   );

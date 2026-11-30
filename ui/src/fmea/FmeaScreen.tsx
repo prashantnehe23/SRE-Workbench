@@ -3,7 +3,6 @@ import type { ApiClient } from "../api/client";
 import type { ApiError, Fmea, FmeaRow, StageStatus } from "../api/types";
 import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
-import { Approve } from "../stages/Approve";
 import { BAND_TEXT, componentName, type Direction, firstDirection, SOURCE_TEXT, type SortKey, sortRows } from "./model";
 
 function Problem({ error }: { error: ApiError }) {
@@ -268,14 +267,7 @@ function Loaded({
       ) : stageStatus === "approved" ? (
         <p className="muted">Approved. The scores are fixed.</p>
       ) : stageStatus === "awaiting_approval" ? (
-        <Approve
-          api={api}
-          projectId={projectId}
-          stage="fmea"
-          label="FMEA"
-          consequence="Approving makes these failure modes and scores, with your edits, what the SLI stage works from."
-          onDone={onChanged}
-        />
+        <p className="muted">Approve it with the gate card below.</p>
       ) : null}
     </>
   );

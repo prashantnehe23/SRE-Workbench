@@ -72,7 +72,7 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S12.3 | Project export and import | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S12.4 | Neo4j connectivity note | Stretch | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S13.1 | App shell and grouped navigation | Must | UX redesign | done | Reviewed: fail, then its must-fix 1 fixed (phone strip keeps step states as dots with words for assistive tech, and the Operate marks; both now checked by `npm run layout`); committed on the owner's say-so. OPEN, FOR THE OWNER: (a) the decisions count comes from `listStages` (stages awaiting approval) and BACKLOG moves the S13.3-endpoint part to S13.3: approval of that amendment is not yet recorded; (b) `npm run layout` needs Playwright and Chromium, which are not project dependencies, so `make check` fails on a machine without them: add a pinned devDependency or record an ADR. DECISIONS: Ingest's state follows the topology stage until S13.6; its page is a placeholder. LIMITS: menu is 236 px (prototype 212 px); the top bar also holds the project select and new-project form, so the phone header is taller than the prototype's; keyboard reach is tested in jsdom by hrefs and tabindex, checked by hand in Chromium. |
-| S13.2 | Step strip and gate card | Must | UX redesign | todo | Starts after S12.1. |
+| S13.2 | Step strip and gate card | Must | UX redesign | review | |
 | S13.3 | Journey overview | Must | UX redesign | todo | Starts after S12.1. |
 | S13.4 | Shared service map | Must | UX redesign | todo | Starts after S12.1. |
 | S13.5 | Service inspector | Must | UX redesign | todo | Starts after S12.1. |
