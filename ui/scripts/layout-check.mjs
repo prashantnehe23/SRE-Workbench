@@ -4,8 +4,8 @@
 // left. Runs against the built UI (`npm run build` first), with API answers taken from the contract's
 // examples, all on 127.0.0.1 and offline.
 //
-// Needs Playwright with Chromium, which is not a project dependency (`npm i -g playwright` and
-// `npx playwright install chromium`, or a machine that has them). Without it this check fails; it
+// Needs Playwright's Chromium: `playwright` is a pinned dev dependency (owner decision, 30 Nov 2026);
+// on a fresh machine run `npx playwright install chromium` once. Without it this check fails; it
 // never skips.
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -22,7 +22,7 @@ let chromium;
 try {
   ({ chromium } = require("playwright"));
 } catch {
-  console.error("layout check: Playwright is not installed. Install it (npm i -g playwright; npx playwright install chromium) and run again.");
+  console.error("layout check: Playwright is missing. Run `npm ci` and `npx playwright install chromium`, then try again.");
   process.exit(2);
 }
 if (!existsSync(join(dist, "index.html"))) {

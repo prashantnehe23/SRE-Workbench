@@ -493,7 +493,7 @@ Ground rules for every E13 story:
 
 **S13.1 App shell and grouped navigation** — Must
 As an SRE I want one consistent frame for every screen so that I always know which journey I am in and where I am in the flow.
-- A top bar shows the project, the journey name and a count of pending decisions; a left menu has Overview, a "Design reliability" group with the six steps, and Dashboard and Settings. (Amended 30 November 2026: S13.1 is built before S13.3, so the count is the stages awaiting approval from `listStages`; S13.3 switches it to its own operation.)
+- A top bar shows the project, the journey name and a count of pending decisions; a left menu has Overview, a "Design reliability" group with the six steps, and Dashboard and Settings. (Amended on the owner's decision, 30 November 2026: S13.1 is built before S13.3, so the count is the stages awaiting approval from `listStages`; S13.3 switches it to its own operation.)
 - Each step in the menu shows its state (not started, draft, needs approval, approved, failed) derived from the stage statuses of its group; a component test covers every combination of stage statuses in one group.
 - At widths of 760 px or less the menu becomes a horizontal strip and the page body never scrolls sideways (test at 375 px).
 - Light and dark themes come from design tokens only; no component sets a literal colour (a lint or test fails on a hex value outside the token file).
