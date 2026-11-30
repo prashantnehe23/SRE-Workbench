@@ -1,0 +1,873 @@
+<title>SRE Workbench Redesign</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: app shell. Left nav (Design / Operate), top journey bar with gated lifecycle, main canvas, right AI copilot.
+   One service map is reused across stages; each stage adds a lens on top of it. */
+:root{
+  --bg:#F2F5F6; --surface:#FFFFFF; --surface-2:#E9EEF0; --line:#D3DBDF; --line-2:#B9C5CB;
+  --ink:#12202A; --ink-2:#47585F; --ink-3:#77878F;
+  --accent:#0D6C79; --accent-soft:#D6ECEF; --on-accent:#FFFFFF;
+  --ai:#5845C4; --ai-soft:#ECE8FB;
+  --crit:#BE3730; --crit-soft:#FBE4E1; --high:#C46B17; --high-soft:#FBEAD7;
+  --med:#857518; --med-soft:#F3EDCB; --ok:#287548; --ok-soft:#DDF0E4;
+  --f-display:"Space Grotesk",ui-sans-serif,system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r:8px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1519; --surface:#152027; --surface-2:#1C2931; --line:#283741; --line-2:#3A4C57;
+  --ink:#E2EAEE; --ink-2:#A5B3BB; --ink-3:#71828C;
+  --accent:#4DB6C2; --accent-soft:#12373D; --on-accent:#06191C;
+  --ai:#A796F3; --ai-soft:#251F48;
+  --crit:#F0736B; --crit-soft:#3B1D1B; --high:#EFA055; --high-soft:#382816;
+  --med:#D8C55B; --med-soft:#302D17; --ok:#5DC388; --ok-soft:#16301F; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E1519; --surface:#152027; --surface-2:#1C2931; --line:#283741; --line-2:#3A4C57;
+  --ink:#E2EAEE; --ink-2:#A5B3BB; --ink-3:#71828C;
+  --accent:#4DB6C2; --accent-soft:#12373D; --on-accent:#06191C;
+  --ai:#A796F3; --ai-soft:#251F48;
+  --crit:#F0736B; --crit-soft:#3B1D1B; --high:#EFA055; --high-soft:#382816;
+  --med:#D8C55B; --med-soft:#302D17; --ok:#5DC388; --ok-soft:#16301F; color-scheme:dark}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.5}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--f-display);font-weight:600;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:22px} h2{font-size:18px} h3{font-size:15px}
+p{margin:0}
+.mono{font-family:var(--f-mono);font-size:12.5px}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--ink-2)} .faint{color:var(--ink-3)}
+.eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+
+/* Shell */
+.app{display:grid;grid-template-columns:212px minmax(0,1fr) 340px;grid-template-rows:auto minmax(0,1fr);height:100%}
+.app.no-ai{grid-template-columns:212px minmax(0,1fr) 0}
+.topbar{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));background:var(--surface);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--f-display);font-weight:600;font-size:15px;min-width:180px}
+.brand-mark{width:26px;height:26px;border-radius:6px;background:var(--accent);display:grid;place-items:center;color:var(--on-accent)}
+.journey-pick{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:var(--r);padding:5px 10px;background:var(--bg)}
+.journey-pick b{font-weight:600}
+.top-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn{border:1px solid var(--line-2);background:var(--surface);border-radius:6px;padding:6px 12px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--ink-3)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ai{border-color:var(--ai);color:var(--ai);background:var(--ai-soft)}
+.btn.sm{padding:3px 9px;font-size:12px}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.badge-count{background:var(--crit);color:#fff;border-radius:10px;font-size:11px;padding:0 6px;font-weight:600}
+
+.nav{background:var(--surface);border-right:1px solid var(--line);padding:14px 10px;overflow:auto;display:flex;flex-direction:column;gap:18px}
+.nav-group{display:flex;flex-direction:column;gap:2px}
+.nav-group .eyebrow{padding:0 10px 6px}
+.nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;color:var(--ink-2);text-decoration:none;font-weight:500}
+.nav a:hover{background:var(--surface-2);color:var(--ink)}
+.nav a.on{background:var(--accent-soft);color:var(--accent)}
+.nav a .st{margin-left:auto}
+.nav svg{flex:none}
+.soon{font-size:10px;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--line-2);border-radius:4px;padding:0 4px;color:var(--ink-3)}
+
+.main{overflow:auto;min-width:0}
+.main-inner{padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+
+/* Lifecycle strip */
+.life{display:flex;align-items:stretch;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow-x:auto}
+.life a{flex:1 1 0;min-width:118px;display:flex;flex-direction:column;gap:2px;padding:10px 14px;text-decoration:none;color:var(--ink-2);border-right:1px solid var(--line);position:relative}
+.life a:last-child{border-right:0}
+.life a.on{background:var(--accent-soft);color:var(--ink)}
+.life a.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent)}
+.life .lname{font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px}
+.life .lstate{font-size:12px}
+.gate{font-family:var(--f-mono);font-size:10.5px;border:1px solid currentColor;border-radius:3px;padding:0 4px;color:var(--ink-3)}
+.gate.ok{color:var(--ok)} .gate.wait{color:var(--high)}
+
+.page-head{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}
+.page-head .grow{flex:1;min-width:260px;display:flex;flex-direction:column;gap:4px}
+
+/* Surfaces */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.panel-h .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.split{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
+.split-r{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:4px}
+.tile .big{font-family:var(--f-display);font-size:26px;font-weight:600;line-height:1.1}
+.tile .meter{height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden;display:flex;margin-top:6px}
+.tile .meter i{display:block;height:100%}
+
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;border-radius:4px;padding:1px 7px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
+.pill.crit{background:var(--crit-soft);color:var(--crit)}
+.pill.high{background:var(--high-soft);color:var(--high)}
+.pill.med{background:var(--med-soft);color:var(--med)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.acc{background:var(--accent-soft);color:var(--accent)}
+.pill.ai{background:var(--ai-soft);color:var(--ai)}
+.pill.out{background:transparent;border:1px solid var(--line-2)}
+.ev{display:inline-flex;align-items:center;gap:4px;font-family:var(--f-mono);font-size:11px;border:1px solid var(--line-2);border-radius:4px;padding:0 5px;color:var(--ink-2);background:var(--bg)}
+.ev::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ink-3)}
+.ev.trace::before{background:var(--accent)} .ev.code::before{background:var(--ai)} .ev.manifest::before{background:var(--med)} .ev.human::before{background:var(--ok)}
+
+/* AI proposal styling: dashed violet edge = not yet verified */
+.proposed{border:1px dashed var(--ai)!important;background:linear-gradient(0deg,var(--ai-soft),var(--ai-soft)) padding-box}
+.trust{display:inline-flex;gap:0;border:1px solid var(--line-2);border-radius:4px;overflow:hidden;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.trust span{padding:1px 6px;color:var(--ink-3)}
+.trust span.on{background:var(--ink);color:var(--surface)}
+
+/* Lists and tables */
+.rows{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.row:first-child{border-top:0}
+.row .grow{flex:1;min-width:180px}
+.row.click{cursor:pointer;padding-inline:8px;margin-inline:-8px;border-radius:6px}
+.row.click:hover{background:var(--surface-2)}
+.row.sel{background:var(--accent-soft)}
+.tbl-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);text-align:left;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.click{cursor:pointer} tr.click:hover td{background:var(--surface-2)} tr.sel td{background:var(--accent-soft)}
+.sev{display:inline-block;width:4px;height:28px;border-radius:2px;vertical-align:middle}
+
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:6px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;padding:5px 11px;font-size:12.5px;font-weight:500;color:var(--ink-2);border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--ink);color:var(--surface)}
+
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;font-weight:600;color:var(--ink-2)}
+.input{border:1px solid var(--line-2);border-radius:6px;padding:7px 10px;background:var(--surface);color:var(--ink);font:inherit;width:100%}
+textarea.input{resize:vertical;min-height:64px}
+.drop{border:1.5px dashed var(--line-2);border-radius:var(--r);padding:14px;text-align:center;color:var(--ink-2);background:var(--bg)}
+.code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-family:var(--f-mono);font-size:12px;overflow-x:auto;white-space:pre;line-height:1.55}
+.code .hl{background:var(--crit-soft);display:inline-block;width:100%}
+.code .ln{color:var(--ink-3);user-select:none;margin-right:12px}
+
+.bar{height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv dt{color:var(--ink-3)} .kv dd{margin:0}
+
+/* Map */
+.map-wrap{position:relative;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.map-wrap svg{display:block;width:100%;height:auto}
+.map-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);padding:8px 12px;border-top:1px solid var(--line);background:var(--surface)}
+.map-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+svg .node{cursor:pointer}
+svg .node:hover circle.body{stroke-width:3}
+svg text{font-family:var(--f-body)}
+
+/* Gate card */
+.gatecard{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--high);border-radius:var(--r);padding:14px 16px}
+.gatecard.done{border-left-color:var(--ok)}
+.gatecard .grow{flex:1;min-width:220px}
+
+/* Heat matrix */
+.heat{display:grid;grid-template-columns:auto repeat(5,minmax(0,1fr));gap:4px;font-size:12px}
+.heat .ax{color:var(--ink-3);display:flex;align-items:center;justify-content:center;font-family:var(--f-mono);font-size:11px}
+.heat .cell{aspect-ratio:1.5;border-radius:5px;display:grid;place-items:center;font-weight:600;font-family:var(--f-display);font-size:16px;border:2px solid transparent;cursor:pointer;max-width:100%}
+.heat .cell.empty{cursor:default;color:transparent}
+.heat .cell.on{border-color:var(--ink)}
+
+/* Copilot */
+.copilot{background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.no-ai .copilot{display:none}
+.cp-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.cp-head h3{font-size:14px}
+.cp-body{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.note{border:1px dashed var(--ai);background:var(--ai-soft);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.note .acts{display:flex;gap:6px;flex-wrap:wrap}
+.note.done{border-style:solid;border-color:var(--line);background:var(--bg);opacity:.75}
+.msg{border-radius:var(--r);padding:9px 11px;font-size:13px;max-width:92%}
+.msg.me{align-self:flex-end;background:var(--accent);color:var(--on-accent)}
+.msg.bot{align-self:flex-start;background:var(--surface-2)}
+.cp-foot{border-top:1px solid var(--line);padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line-2);background:var(--bg);border-radius:14px;padding:3px 10px;font-size:12px;color:var(--ink-2)}
+.chip:hover{border-color:var(--ai);color:var(--ai)}
+.cp-form{display:flex;gap:6px}
+.disclaimer{font-size:11px;color:var(--ink-3)}
+
+.toast{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:8px 14px;border-radius:6px;font-size:13px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.example-flag{font-size:11px;color:var(--ink-3);border:1px dashed var(--line-2);border-radius:4px;padding:1px 6px}
+
+.timeline{position:relative}
+.tl-ev{display:flex;gap:10px;padding:6px 0;font-size:13px}
+.tl-ev time{font-family:var(--f-mono);font-size:12px;color:var(--ink-3);min-width:46px}
+.tl-dot{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none}
+
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:1180px){
+  .app,.app.no-ai{grid-template-columns:200px minmax(0,1fr)}
+  .copilot{position:fixed;right:0;top:0;bottom:0;width:min(360px,92vw);z-index:15;box-shadow:-8px 0 24px rgba(0,0,0,.18);padding-top:env(safe-area-inset-top,0px)}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:900px){
+  .split,.split-r,.g3{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:760px){
+  .app,.app.no-ai{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+  .nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:6px max(16px,env(safe-area-inset-left,0px));gap:10px}
+  .nav-group{flex-direction:row;gap:2px}
+  .nav-group .eyebrow{display:none}
+  .nav a{white-space:nowrap;padding:6px 9px}
+  .nav a .st{display:none}
+  .g2{grid-template-columns:minmax(0,1fr)}
+  .brand{min-width:0}
+  .journey-pick{order:3;width:100%}
+}
+@media (max-width:480px){.g4{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="4" cy="8" r="2.2" fill="currentColor"/><circle cx="12" cy="4" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M6 8l4-3.4M6 8l4 3.4" stroke="currentColor" stroke-width="1.4"/></svg></span>SRE Workbench</div>
+    <div class="journey-pick" title="Journey in focus"><span class="eyebrow">Journey</span><b>Checkout and payment</b><span class="faint">· OpenTelemetry demo</span></div>
+    <span class="example-flag">Example data</span>
+    <div class="top-right">
+      <a class="btn" href="#overview" id="decisionsBtn">Decisions <span class="badge-count" id="decCount">3</span></a>
+      <button class="btn ai" id="aiToggle" aria-pressed="true"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M7 1l1.4 3.6L12 6 8.4 7.4 7 11 5.6 7.4 2 6l3.6-1.4z" fill="currentColor"/></svg>Copilot</button>
+    </div>
+  </header>
+
+  <nav class="nav" id="nav" aria-label="Workbench"></nav>
+  <main class="main" id="main"><div class="main-inner" id="view"></div></main>
+  <aside class="copilot" id="copilot" aria-label="AI copilot"></aside>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ---------- Example data: OpenTelemetry demo checkout journey (illustrative numbers) ---------- */
+const S = {
+  route:'overview', lens:'journey', overlay:'criticality', sel:'checkout',
+  fmFilter:'ch', fmSel:'FM1', heatCell:null, sliSel:'SLI1', sloSli:'SLI1', target:99.5,
+  incSel:'INC-2311', toilSel:'T1',
+  gates:{G1:'approved',G2:'waiting',G3:'draft',G4:'draft'},
+  steps:null, notesDone:{}, signed:{owner:false,sre:false,product:false}, chat:{},
+  copilot:true
+};
+
+const NODES = [
+  {id:'proxy',label:'frontend-proxy',x:70,y:220,crit:'critical',lang:'Envoy',p95:38,err:0.04,rps:41,on:true},
+  {id:'frontend',label:'frontend',x:195,y:220,crit:'critical',lang:'TypeScript',p95:212,err:0.21,rps:40,on:true},
+  {id:'checkout',label:'checkout',x:340,y:220,crit:'critical',lang:'Go',p95:640,err:0.38,rps:6.1,on:true,score:0.86},
+  {id:'cart',label:'cart',x:520,y:70,crit:'critical',lang:'C#',p95:22,err:0.09,rps:18,on:true},
+  {id:'valkey',label:'valkey (cart store)',x:665,y:70,crit:'high',lang:'Valkey',p95:3,err:0.01,rps:52,on:true},
+  {id:'catalog',label:'product-catalog',x:520,y:140,crit:'high',lang:'Go',p95:31,err:0.02,rps:22,on:true},
+  {id:'currency',label:'currency',x:520,y:210,crit:'high',lang:'C++',p95:9,err:0.00,rps:30,on:true},
+  {id:'payment',label:'payment',x:520,y:280,crit:'critical',lang:'JavaScript',p95:118,err:0.61,rps:6.1,on:true},
+  {id:'shipping',label:'shipping',x:520,y:350,crit:'high',lang:'Rust',p95:96,err:0.12,rps:12,on:true},
+  {id:'quote',label:'quote',x:665,y:350,crit:'supporting',lang:'PHP',p95:71,err:0.05,rps:12,on:true},
+  {id:'email',label:'email',x:520,y:420,crit:'supporting',lang:'Ruby',p95:44,err:0.30,rps:6.0,on:true},
+  {id:'kafka',label:'kafka',x:340,y:360,crit:'high',lang:'Kafka',p95:12,err:0.00,rps:6.1,on:true},
+  {id:'accounting',label:'accounting',x:195,y:420,crit:'supporting',lang:'C#',p95:15,err:0.00,rps:6.1,on:true},
+  {id:'fraud',label:'fraud-detection',x:340,y:440,crit:'supporting',lang:'Kotlin',p95:20,err:0.00,rps:6.1,on:true},
+  {id:'ad',label:'ad',x:195,y:80,crit:'off',lang:'Java',p95:18,err:0.02,rps:35,on:false},
+  {id:'reco',label:'recommendation',x:340,y:80,crit:'off',lang:'Python',p95:46,err:0.03,rps:35,on:false},
+  {id:'flagd',label:'flagd',x:70,y:90,crit:'off',lang:'Go',p95:2,err:0,rps:80,on:false}
+];
+const EDGES = [
+  ['proxy','frontend'],['frontend','checkout'],['frontend','cart'],['frontend','catalog'],['frontend','currency'],
+  ['checkout','cart'],['checkout','catalog'],['checkout','currency'],['checkout','payment'],
+  ['checkout','shipping',{conflict:true}],['checkout','email'],['cart','valkey'],['shipping','quote'],
+  ['checkout','kafka',{async:true}],['kafka','accounting',{async:true}],['kafka','fraud',{async:true}],
+  ['frontend','ad',{off:true}],['frontend','reco',{off:true}],['flagd','checkout',{off:true}],['reco','catalog',{off:true}]
+];
+const N = Object.fromEntries(NODES.map(n=>[n.id,n]));
+
+const FMS = [
+  {id:'FM1',svc:'checkout',title:'Order lost when Kafka publish fails',effect:'Customer is charged but no order reaches accounting or fulfilment.',cause:'Publish error is only logged; no retry, no outbox.',s:10,o:6,d:9,src:'code',file:'src/checkout/main.go',line:287,ai:'Severity set by rule: money taken without a matching order. Detection is poor because no metric counts failed publishes.',sli:'SLI4',status:'proposed'},
+  {id:'FM2',svc:'payment',title:'Charge retried without idempotency key',effect:'Customer may be charged twice for one order.',cause:'Client retry policy wraps Charge; request carries no idempotency key.',s:9,o:4,d:8,src:'code',file:'src/payment/charge.js',line:41,ai:'Retry and missing key both found in code. Occurrence estimated from 0.61% charge error rate in traces.',sli:'SLI3',status:'verified'},
+  {id:'FM3',svc:'checkout',title:'PlaceOrder times out behind slow shipping quote',effect:'Checkout fails after the cart is priced; customer retries or leaves.',cause:'Synchronous call chain checkout → shipping → quote with 5 s client timeout and no fallback.',s:8,o:5,d:5,src:'trace',file:'src/checkout/main.go',line:198,ai:'p99 of shipping→quote reaches 2.9 s in traces during load. Timeout found in code.',sli:'SLI2',status:'verified'},
+  {id:'FM4',svc:'cart',title:'Cart store unavailable empties the cart',effect:'Customer loses cart contents and must start again.',cause:'Valkey connection failure returns an empty cart instead of an error.',s:8,o:4,d:4,src:'code',file:'src/cart/ValkeyCartStore.cs',line:112,ai:'Declared by a person because C# extraction is partial; evidence linked to the store file.',sli:'SLI5',status:'verified'},
+  {id:'FM5',svc:'currency',title:'Stale exchange rates used for pricing',effect:'Order total is wrong; refunds or disputes follow.',cause:'Rates file loaded at start-up and never refreshed.',s:7,o:5,d:7,src:'code',file:'src/currency/server.cpp',line:64,ai:'No SLI measures price correctness yet. Suggest a correctness SLI or a waiver with a reason.',sli:null,status:'verified'},
+  {id:'FM6',svc:'proxy',title:'Proxy connection pool exhaustion',effect:'All journeys fail with 503 at the edge.',cause:'Default max connections on the upstream cluster.',s:9,o:3,d:4,src:'manifest',file:'deploy/envoy.yaml',line:33,ai:'Covered by the journey availability SLI at the boundary.',sli:'SLI1',status:'verified'},
+  {id:'FM7',svc:'payment',title:'Invalid card returns 500 instead of 400',effect:'Client errors are counted as server failures; alerts fire on user mistakes.',cause:'Validation exception is not mapped to a gRPC status.',s:6,o:6,d:5,src:'code',file:'src/payment/charge.js',line:18,ai:'Affects SLI accuracy rather than users. Fix the mapping before baselining.',sli:'SLI1',status:'verified'},
+  {id:'FM8',svc:'fraud',title:'Fraud consumer lag grows under load',effect:'Fraud checks run late; risky orders ship.',cause:'Single consumer, no lag metric.',s:7,o:4,d:8,src:'trace',file:'src/fraud-detection/main.kt',line:55,ai:'Async tail. Lag is not instrumented, so detection is rated poor.',sli:'SLI4',status:'proposed'},
+  {id:'FM9',svc:'email',title:'Confirmation email not sent',effect:'Customer is unsure the order went through and contacts support.',cause:'Errors swallowed in the mailer.',s:4,o:5,d:6,src:'manifest',file:'—',line:0,ai:'Ruby is not supported for extraction; mode declared from the manifest only.',sli:null,status:'verified'},
+  {id:'FM10',svc:'catalog',title:'Catalogue latency spikes under load',effect:'Checkout page loads slowly.',cause:'Full product list read on every lookup.',s:5,o:6,d:3,src:'trace',file:'src/product-catalog/main.go',line:140,ai:'Seen in traces; affects page speed more than checkout success.',sli:'SLI2',status:'verified'},
+];
+FMS.forEach(f=>{f.rpn=f.s*f.o*f.d; f.level = f.s>=9?'crit':(f.s>=7||f.rpn>=200)?'high':'med';});
+
+const SLIS = [
+  {id:'SLI1',name:'Checkout availability',kind:'Availability',at:'frontend-proxy → checkout PlaceOrder',boundary:true,good:'PlaceOrder responses that are not 5xx',valid:'All PlaceOrder requests, excluding health checks',base:99.62,status:'verified',fm:['FM6','FM7'],
+   series:[99.71,99.66,99.58,99.70,99.74,99.12,99.65,99.69,99.61,99.72,99.70,99.43,99.66,99.68]},
+  {id:'SLI2',name:'Checkout latency',kind:'Latency',at:'checkout PlaceOrder',boundary:true,good:'PlaceOrder completed in under 1,200 ms',valid:'All successful PlaceOrder requests',base:98.94,status:'verified',fm:['FM3','FM10'],
+   series:[99.1,98.9,98.7,99.2,99.0,97.6,98.9,99.1,98.8,99.0,99.2,98.1,98.9,99.0]},
+  {id:'SLI3',name:'Payment charge correctness',kind:'Correctness',at:'payment Charge',boundary:false,good:'Orders with exactly one successful charge',valid:'All orders that reached Charge',base:99.97,status:'verified',fm:['FM2'],
+   series:[99.98,99.97,99.98,99.96,99.97,99.95,99.98,99.97,99.98,99.97,99.96,99.97,99.98,99.97]},
+  {id:'SLI4',name:'Order durability',kind:'Durability',at:'kafka orders topic → accounting',boundary:false,good:'Published orders consumed by accounting within 60 s',valid:'All orders confirmed to the customer',base:null,status:'proposed',fm:['FM1','FM8'],series:null},
+  {id:'SLI5',name:'Cart availability',kind:'Availability',at:'cart GetCart / AddItem',boundary:false,good:'Cart calls that return a cart or a typed error',valid:'All cart calls',base:99.91,status:'verified',fm:['FM4'],
+   series:[99.93,99.92,99.90,99.94,99.91,99.70,99.92,99.93,99.90,99.92,99.94,99.88,99.91,99.92]},
+];
+const SL = Object.fromEntries(SLIS.map(s=>[s.id,s]));
+
+const JOURNEY_STEPS = [
+  {t:'Customer opens the cart',svc:['frontend','cart'],st:'confirmed'},
+  {t:'Prices are converted to the customer currency',svc:['currency'],st:'confirmed'},
+  {t:'Customer submits the order',svc:['frontend','checkout'],st:'confirmed'},
+  {t:'Checkout fetches the cart and product details',svc:['cart','catalog'],st:'confirmed'},
+  {t:'Shipping cost is quoted',svc:['shipping','quote'],st:'confirmed'},
+  {t:'Payment is charged',svc:['payment'],st:'confirmed'},
+  {t:'Confirmation email is sent',svc:['email'],st:'proposed'},
+  {t:'Order is published for accounting and fraud checks',svc:['kafka','accounting','fraud'],st:'proposed'},
+];
+
+const INCIDENTS = [
+  {id:'INC-2311',title:'Checkout errors after shipping release',sev:'SEV2',start:'14:02',dur:'17 min',burn:14.2,budget:'6.1%',state:'Resolved, RCA open',fm:'FM3',blast:['checkout','shipping','quote','frontend','proxy']},
+  {id:'INC-2306',title:'Duplicate charges reported by support',sev:'SEV1',start:'Nov 24',dur:'2 h 10 min',burn:3.1,budget:'4.4%',state:'Closed',fm:'FM2',blast:['payment','checkout']},
+  {id:'INC-2298',title:'Empty carts during Valkey failover',sev:'SEV3',start:'Nov 19',dur:'9 min',burn:5.8,budget:'1.2%',state:'Closed',fm:'FM4',blast:['cart','valkey','frontend']},
+];
+const TOIL = [
+  {id:'T1',task:'Restart cart pods after Valkey failover',freq:11,mins:35,fit:0.92,src:'INC-2298 and 10 tickets',risk:'Low'},
+  {id:'T2',task:'Replay stuck orders from Kafka dead-letter topic',freq:7,mins:50,fit:0.78,src:'Runbook RB-14, ticket notes',risk:'Medium'},
+  {id:'T3',task:'Refresh currency rates file by hand',freq:30,mins:6,fit:0.95,src:'Shell history, wiki page',risk:'Low'},
+  {id:'T4',task:'Triage duplicate-charge support tickets',freq:9,mins:40,fit:0.41,src:'Support queue',risk:'High'},
+];
+
+/* ---------- Helpers ---------- */
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const lvlName = {crit:'Critical',high:'High',med:'Medium'};
+const critLbl = {critical:'Critical path',high:'High impact',supporting:'Supporting',off:'Not on journey'};
+const critVar = {critical:'var(--crit)',high:'var(--high)',supporting:'var(--ink-3)',off:'var(--line-2)'};
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2200)}
+function ev(kind,txt){return `<span class="ev ${kind}">${esc(txt)}</span>`}
+function trust(st){const o=['proposed','verified','approved'];return `<span class="trust" title="Trust state">${o.map(x=>`<span class="${x===st?'on':''}">${x}</span>`).join('')}</span>`}
+function lvlPill(l){return `<span class="pill ${l}">${lvlName[l]}</span>`}
+
+const ICON = {
+  overview:'<path d="M2 2h5v5H2zM9 2h5v3H9zM9 7h5v7H9zM2 9h5v5H2z"/>',
+  journey:'<circle cx="3" cy="12" r="1.6"/><circle cx="13" cy="4" r="1.6"/><path d="M4.5 11C8 11 6 5 11.5 5" fill="none"/>',
+  ingest:'<path d="M8 2v8M5 7l3 3 3-3M3 12h10" fill="none"/>',
+  topology:'<circle cx="4" cy="8" r="1.8"/><circle cx="12" cy="4" r="1.8"/><circle cx="12" cy="12" r="1.8"/><path d="M5.6 7.2l4.8-2.4M5.6 8.8l4.8 2.4" fill="none"/>',
+  fmea:'<path d="M8 2l6 11H2z" fill="none"/><path d="M8 6.5v3M8 11.2v.3" fill="none"/>',
+  sli:'<path d="M2 13h12M3 10l3-3 3 2 4-5" fill="none"/>',
+  slo:'<circle cx="8" cy="8" r="5.5" fill="none"/><path d="M8 4.5V8l2.5 1.5" fill="none"/>',
+  incidents:'<path d="M8 2v2M3.5 4.5l1.4 1.4M12.5 4.5l-1.4 1.4M4 13h8l-1-5H5z" fill="none"/>',
+  toil:'<path d="M3 13l5-5M9 3a3 3 0 103 4l-4 1z" fill="none"/>',
+  alerts:'<path d="M4 11V7a4 4 0 018 0v4l1 1.5H3zM6.5 14h3" fill="none"/>'
+};
+function icon(k){return `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" aria-hidden="true">${ICON[k]}</svg>`}
+
+const DESIGN = [
+  {id:'journey',name:'Journey',gate:null},
+  {id:'ingest',name:'Ingest',gate:null},
+  {id:'topology',name:'Topology',gate:'G1'},
+  {id:'fmea',name:'Failure modes',gate:'G2'},
+  {id:'sli',name:'SLIs',gate:'G3'},
+  {id:'slo',name:'SLOs',gate:'G4'},
+];
+const OPERATE = [
+  {id:'incidents',name:'Incidents & RCA'},
+  {id:'toil',name:'Toil & automation'},
+  {id:'alerts',name:'Alerts & instrumentation'},
+];
+function stageState(id){
+  if(id==='journey'||id==='ingest') return {txt:'Complete',cls:'ok'};
+  const g={topology:'G1',fmea:'G2',sli:'G3',slo:'G4'}[id];
+  const v=S.gates[g];
+  if(v==='approved') return {txt:'Approved',cls:'ok'};
+  if(v==='waiting') return {txt:'Needs approval',cls:'wait'};
+  return {txt:'Draft',cls:''};
+}
+function dot(cls){const c=cls==='ok'?'var(--ok)':cls==='wait'?'var(--high)':'var(--line-2)';return `<svg class="st" width="8" height="8" aria-hidden="true"><circle cx="4" cy="4" r="4" fill="${c}"/></svg>`}
+
+/* ---------- Service map (shared component) ---------- */
+function renderMap(o={}){
+  const lens=o.lens||'journey', overlay=o.overlay||'criticality', sel=o.sel, blast=o.blast?new Set(o.blast):null, compact=o.compact;
+  const show=n=>lens==='all'||n.on;
+  const vb=lens==='all'?'0 30 760 450':'0 30 760 450';
+  let svg=`<svg viewBox="${vb}" role="img" aria-label="Service map for the checkout journey"><title>Service map</title>
+  <defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--line-2)"/></marker>
+  <marker id="arrW" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--high)"/></marker></defs>`;
+  const r=n=>({critical:21,high:16,supporting:12,off:10}[n.crit]);
+  for(const [a,b,f={}] of EDGES){
+    const A=N[a],B=N[b]; if(!show(A)||!show(B)) continue;
+    const dx=B.x-A.x,dy=B.y-A.y,L=Math.hypot(dx,dy),ra=r(A)+2,rb=r(B)+6;
+    const x1=A.x+dx/L*ra,y1=A.y+dy/L*ra,x2=B.x-dx/L*rb,y2=B.y-dy/L*rb;
+    const dim=blast&&!(blast.has(a)&&blast.has(b));
+    const col=f.conflict?'var(--high)':(blast&&!dim?'var(--crit)':'var(--line-2)');
+    svg+=`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="${blast&&!dim?2.4:1.6}" ${f.async?'stroke-dasharray="5 4"':''} marker-end="url(#${f.conflict?'arrW':'arr'})" opacity="${dim?.25:1}"/>`;
+  }
+  for(const n of NODES){
+    if(!show(n)) continue;
+    const R=r(n); let fill=critVar[n.crit], label2='';
+    if(overlay==='errors'){fill=n.err>=0.5?'var(--crit)':n.err>=0.2?'var(--high)':'var(--ok)';label2=n.err.toFixed(2)+'% err';}
+    if(overlay==='latency'){fill=n.p95>=500?'var(--crit)':n.p95>=150?'var(--high)':'var(--ok)';label2='p95 '+n.p95+' ms';}
+    const dim=blast&&!blast.has(n.id);
+    const fms=FMS.filter(f=>f.svc===n.id&&f.level!=='med');
+    const isSel=sel===n.id;
+    svg+=`<g class="node" data-node="${n.id}" tabindex="0" role="button" aria-label="${n.label}" opacity="${dim?.3:1}">
+      ${isSel?`<circle cx="${n.x}" cy="${n.y}" r="${R+6}" fill="none" stroke="var(--accent)" stroke-width="2"/>`:''}
+      ${blast&&!dim?`<circle cx="${n.x}" cy="${n.y}" r="${R+5}" fill="none" stroke="var(--crit)" stroke-width="1.5" stroke-dasharray="3 3"/>`:''}
+      <circle class="body" cx="${n.x}" cy="${n.y}" r="${R}" fill="${fill}" fill-opacity=".2" stroke="${fill}" stroke-width="2"/>
+      <circle cx="${n.x}" cy="${n.y}" r="${Math.max(3,R*.32)}" fill="${fill}"/>
+      <text x="${n.x}" y="${n.y+R+14}" text-anchor="middle" font-size="12" font-weight="500" fill="var(--ink)">${n.label}</text>
+      ${label2&&!compact?`<text x="${n.x}" y="${n.y+R+27}" text-anchor="middle" font-size="10.5" fill="var(--ink-2)" font-family="IBM Plex Mono,monospace">${label2}</text>`:''}
+      ${overlay==='fmea'&&fms.length?`<g><circle cx="${n.x+R*.8}" cy="${n.y-R*.8}" r="9" fill="${fms.some(f=>f.level==='crit')?'var(--crit)':'var(--high)'}"/><text x="${n.x+R*.8}" y="${n.y-R*.8+3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${fms.length}</text></g>`:''}
+      ${overlay==='sli'&&SLIS.some(s=>s.at.startsWith(n.label)||s.at.includes('→ '+n.label)||s.at.includes(n.label+' '))?`<rect x="${n.x-R-4}" y="${n.y-R-4}" width="${2*R+8}" height="${2*R+8}" rx="6" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>`:''}
+    </g>`;
+  }
+  svg+='</svg>';
+  let legend='';
+  if(overlay==='criticality') legend=`<span><i style="background:var(--crit)"></i>Critical path</span><span><i style="background:var(--high)"></i>High impact</span><span><i style="background:var(--ink-3)"></i>Supporting</span>`;
+  if(overlay==='errors') legend=`<span><i style="background:var(--ok)"></i>&lt; 0.2% errors</span><span><i style="background:var(--high)"></i>0.2–0.5%</span><span><i style="background:var(--crit)"></i>≥ 0.5%</span>`;
+  if(overlay==='latency') legend=`<span><i style="background:var(--ok)"></i>p95 &lt; 150 ms</span><span><i style="background:var(--high)"></i>150–500 ms</span><span><i style="background:var(--crit)"></i>≥ 500 ms</span>`;
+  if(overlay==='fmea') legend=`<span><i style="background:var(--crit)"></i>Has a critical failure mode</span><span><i style="background:var(--high)"></i>High only</span>`;
+  if(overlay==='sli') legend=`<span>Dashed square marks a measurement point</span>`;
+  legend+=`<span class="faint">Solid = sync · dashed = async · amber edge = sources disagree</span>`;
+  return `<div class="map-wrap">${svg}${compact?'':`<div class="map-legend">${legend}</div>`}</div>`;
+}
+
+function spark(vals,w=220,h=46,thr){
+  if(!vals) return `<div class="faint" style="font-size:12px;height:${h}px;display:grid;place-items:center;border:1px dashed var(--line-2);border-radius:6px">Baseline not run</div>`;
+  const mn=Math.min(...vals,thr??Infinity)-0.05, mx=Math.max(...vals)+0.03;
+  const X=i=>(i/(vals.length-1))*(w-8)+4, Y=v=>h-4-((v-mn)/(mx-mn))*(h-10);
+  const pts=vals.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const last=vals[vals.length-1];
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="14-day trend"><title>14-day trend</title>
+   <polygon points="4,${h-4} ${pts} ${w-4},${h-4}" fill="var(--accent)" fill-opacity=".12"/>
+   ${thr!=null?`<line x1="0" x2="${w}" y1="${Y(thr)}" y2="${Y(thr)}" stroke="var(--crit)" stroke-dasharray="3 3" stroke-width="1"/>`:''}
+   <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+   <circle cx="${X(vals.length-1)}" cy="${Y(last)}" r="3" fill="var(--accent)"/></svg>`;
+}
+
+function lifecycle(){
+  return `<nav class="life" aria-label="Reliability design stages">${DESIGN.map(d=>{const st=stageState(d.id);
+    return `<a href="#${d.id}" class="${S.route===d.id?'on':''}"><span class="lname">${dot(st.cls)}${d.name}</span><span class="lstate">${st.txt}${d.gate?` <span class="gate ${st.cls}">${d.gate.replace('G','Gate ')}</span>`:''}</span></a>`}).join('')}</nav>`;
+}
+function gateCard(g,title,blocker,ready){
+  const ok=S.gates[g]==='approved';
+  return `<div class="gatecard ${ok?'done':''}"><span class="gate ${ok?'ok':'wait'}">${g.replace('G','Gate ')}</span>
+   <div class="grow"><b>${ok?title.replace('Approve','Approved:'):title}</b><div class="muted" style="font-size:13px">${ok?'Signed off. Downstream stages now read these facts.':blocker}</div></div>
+   ${ok?'<span class="pill ok">Approved</span>':`<button class="btn primary" data-approve="${g}" ${ready===false?'disabled':''}>${title}</button>`}</div>`;
+}
+
+/* ---------- Screens ---------- */
+const V = {};
+
+V.overview=()=>{
+  const fmCH=FMS.filter(f=>f.level!=='med'); const crit=fmCH.filter(f=>f.level==='crit').length;
+  const covered=fmCH.filter(f=>f.sli&&SL[f.sli].status!=='proposed').length;
+  const decisions=[
+    S.gates.G2!=='approved'&&{t:'Approve the failure mode analysis',d:`${crit} critical and ${fmCH.length-crit} high failure modes ready for sign-off.`,href:'#fmea',lvl:'high'},
+    {t:'Cover or waive “Stale exchange rates”',d:'High failure mode with no SLI. Add a correctness SLI or record a waiver.',href:'#sli',lvl:'crit'},
+    {t:'Review AI-proposed SLI “Order durability”',d:'Covers the critical “order lost” failure mode. Needs a person to verify.',href:'#sli',lvl:'ai'},
+  ].filter(Boolean);
+  return `${lifecycle()}
+  <div class="page-head"><div class="grow"><span class="eyebrow">Journey overview</span><h1>Checkout and payment</h1>
+   <p class="muted">Customer pays for the cart and gets an order. A lost order means a paid customer with no purchase. Owner: Checkout team.</p></div>
+   <a class="btn primary" href="#fmea">Continue: failure modes</a></div>
+  <div class="grid g4">
+   <div class="tile"><span class="eyebrow">Services on the journey</span><span class="big num">14</span><span class="muted">5 on the critical path · 3 off-journey hidden</span></div>
+   <div class="tile"><span class="eyebrow">Critical + high failure modes</span><span class="big num">${fmCH.length}</span><span class="muted">${crit} critical · ${fmCH.length-crit} high</span>
+     <div class="meter"><i style="width:${crit/fmCH.length*100}%;background:var(--crit)"></i><i style="width:${(fmCH.length-crit)/fmCH.length*100}%;background:var(--high)"></i></div></div>
+   <div class="tile"><span class="eyebrow">SLI coverage</span><span class="big num">${covered} / ${fmCH.length}</span><span class="muted">1 proposed by AI · 1 uncovered</span>
+     <div class="meter"><i style="width:${covered/fmCH.length*100}%;background:var(--ok)"></i><i style="width:${2/fmCH.length*100}%;background:var(--ai)"></i></div></div>
+   <div class="tile"><span class="eyebrow">SLOs agreed</span><span class="big num">${S.gates.G4==='approved'?3:0} / 3</span><span class="muted">${S.gates.G4==='approved'?'All signed off':'Waiting for gates 2 and 3'}</span></div>
+  </div>
+  <div class="grid split">
+   <div class="panel"><div class="panel-h"><h2>Where the risk sits</h2><span class="sp"><a class="btn sm" href="#topology">Open topology</a></span></div>
+    ${renderMap({overlay:'fmea',sel:null})}</div>
+   <div class="panel"><div class="panel-h"><h2>Needs your decision</h2><span class="pill out num">${decisions.length}</span></div>
+    <div class="rows">${decisions.map(d=>`<a class="row click" href="${d.href}" style="text-decoration:none;color:inherit"><span class="sev" style="background:${d.lvl==='ai'?'var(--ai)':d.lvl==='crit'?'var(--crit)':'var(--high)'}"></span><div class="grow"><b>${d.t}</b><div class="muted" style="font-size:13px">${d.d}</div></div></a>`).join('')}</div>
+    <div class="eyebrow" style="margin-top:6px">Recent activity</div>
+    <div class="rows" style="font-size:13px">
+     <div class="row"><span class="grow">Gate 1 approved: journey map, topology, code findings</span><span class="faint">2 h ago</span></div>
+     <div class="row"><span class="grow">FMEA run finished: 10 modes from 3 sources</span><span class="faint">48 min ago</span></div>
+     <div class="row"><span class="grow">Traces re-imported: 48,112 spans, 14 days</span><span class="faint">Today</span></div></div>
+   </div>
+  </div>
+  <div class="panel"><div class="panel-h"><h2>After the SLOs are agreed</h2><span class="muted" style="font-size:13px">The same journey, map and failure modes carry into day-to-day operations.</span></div>
+   <div class="grid g3">${OPERATE.map(o=>`<a href="#${o.id}" class="tile" style="text-decoration:none;color:inherit"><span style="color:var(--accent)">${icon(o.id)}</span><b>${o.name}</b><span class="muted" style="font-size:13px">${{incidents:'Correlate incidents with burn rate, failure modes and deploys. AI drafts the RCA; you confirm.',toil:'Find repeated manual work in tickets and runbooks. Draft safe automation with guardrails.',alerts:'Burn-rate alerts from each SLO, plus the instrumentation the SLIs still need.'}[o.id]}</span><span class="soon" style="align-self:flex-start">Preview</span></a>`).join('')}</div>
+  </div>`;
+};
+
+V.journey=()=>{
+  if(!S.steps) S.steps=JOURNEY_STEPS.map(s=>({...s}));
+  return `${lifecycle()}
+  <div class="page-head"><div class="grow"><span class="eyebrow">Stage 1 · Define</span><h1>Describe the journey</h1><p class="muted">Say what the user is trying to do and what it costs when it fails. The AI drafts the steps; you confirm each one.</p></div>
+   <a class="btn primary" href="#ingest">Next: ingest data</a></div>
+  <div class="grid split-r">
+   <div class="panel"><h2>Journey</h2>
+    <div class="field"><label for="jn">Name</label><input id="jn" class="input" value="Checkout and payment"></div>
+    <div class="field"><label for="jk">Kind</label><select id="jk" class="input"><option>Request and response</option><option>Data pipeline</option><option>Storage</option></select></div>
+    <div class="field"><label for="je">Entry point</label><input id="je" class="input mono" value="POST /api/checkout"></div>
+    <div class="field"><label for="jd">What the user is doing</label><textarea id="jd" class="input">A signed-in shopper pays for the items in their cart and receives an order confirmation.</textarea></div>
+    <div class="field"><label for="ji">Business impact if it fails</label><textarea id="ji" class="input">Lost revenue at the last step. A lost order means a paid customer with no purchase, which becomes a refund and a support case.</textarea></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="ja" checked> Has an asynchronous tail (orders published to Kafka)</label>
+   </div>
+   <div class="panel"><div class="panel-h"><h2>Steps</h2><span class="pill out num">${S.steps.filter(s=>s.st==='confirmed').length} of ${S.steps.length} confirmed</span>
+     <span class="sp"><button class="btn sm ai" data-act="redraft">Redraft with AI</button><button class="btn sm" data-act="addstep">Add step</button></span></div>
+    <div class="rows">${S.steps.map((s,i)=>`<div class="row ${s.st==='proposed'?'proposed':''}" style="${s.st==='proposed'?'padding:9px 10px;border-radius:6px;margin:3px 0':''}">
+      <span class="mono faint num" style="width:18px">${i+1}</span>
+      <div class="grow"><div>${esc(s.t)}</div><div class="chips" style="margin-top:4px">${s.svc.map(x=>`<span class="pill acc">${N[x]?N[x].label:x}</span>`).join('')}</div></div>
+      ${s.st==='confirmed'?'<span class="pill ok">Confirmed</span>':`<span class="pill ai">AI proposed</span><button class="btn sm" data-step-ok="${i}">Confirm</button><button class="btn sm ghost" data-step-no="${i}">Reject</button>`}
+     </div>`).join('')}</div>
+    <p class="faint" style="font-size:12px">Services are matched from trace span names. A step with no matching service is flagged before topology.</p>
+   </div>
+  </div>`;
+};
+
+V.ingest=()=>`${lifecycle()}
+  <div class="page-head"><div class="grow"><span class="eyebrow">Stage 2 · Ingest</span><h1>Bring in telemetry and code</h1><p class="muted">Everything stays on this machine. Secrets found in the repository are located, never read or shown.</p></div>
+   <a class="btn primary" href="#topology">Next: topology</a></div>
+  <div class="grid g3">
+   <div class="panel"><div class="panel-h"><h3>OpenTelemetry traces</h3><span class="sp"><span class="pill ok">Loaded</span></span></div>
+    <div class="drop">Drop OTLP JSON files here<br><span class="faint" style="font-size:12px">or send live to <span class="mono">127.0.0.1:4318</span></span></div>
+    <dl class="kv"><dt>File</dt><dd class="mono">traces.otlp.json · 39.8 MiB</dd><dt>Spans</dt><dd class="num">48,112</dd><dt>Window</dt><dd>14 days, 1-minute buckets</dd><dt>Services seen</dt><dd class="num">17</dd><dt>Duplicates</dt><dd class="num">0 skipped</dd></dl></div>
+   <div class="panel"><div class="panel-h"><h3>Code repository</h3><span class="sp"><span class="pill ok">Scanned</span></span></div>
+    <div class="input mono" style="background:var(--bg)">~/fixtures/otel-demo</div>
+    <dl class="kv"><dt>Commit</dt><dd class="mono">a1b2c3d · clean</dd><dt>Services mapped</dt><dd class="num">14 of 17</dd><dt>Languages parsed</dt><dd>Go, TS, JS, Rust, Kotlin</dd><dt>Partial</dt><dd><span class="pill high">C#, C++, PHP</span></dd><dt>Unsupported</dt><dd><span class="pill med">Ruby</span></dd><dt>Secret locations</dt><dd>2 found · values never read</dd></dl></div>
+   <div class="panel"><div class="panel-h"><h3>Manifests and contracts</h3><span class="sp"><span class="pill ok">Parsed</span></span></div>
+    <div class="drop" style="padding:10px">docker-compose, Kubernetes, proto, OpenAPI</div>
+    <dl class="kv"><dt>Proto services</dt><dd class="num">11</dd><dt>Declared calls</dt><dd class="num">24</dd><dt>Deploy files</dt><dd class="num">19</dd><dt>Declared, never seen</dt><dd><span class="pill high">2</span></dd></dl></div>
+  </div>
+  <div class="panel"><div class="panel-h"><h2>What each source says</h2><span class="muted" style="font-size:13px">Observed beats declared. Conflicts are kept and shown, not hidden.</span></div>
+   <div class="tbl-wrap"><table><thead><tr><th>Service</th><th>Traces</th><th>Code</th><th>Manifest</th><th>Result</th></tr></thead><tbody>
+    ${[['checkout','✓ 433 traces','✓ Go','✓','Agreed'],['shipping','HTTP from checkout','—','gRPC from checkout','<span class="pill high">Conflict: trace wins</span>'],['cart','✓','partial (C#)','✓','Agreed, code partial'],['email','✓','unsupported (Ruby)','✓','Agreed, no code findings'],['recommendation','✓','✓ Python','✓','Off this journey'],['image-provider','—','—','✓','<span class="pill med">Declared, never seen</span>']]
+     .map(r=>`<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('')}
+   </tbody></table></div></div>`;
+
+V.topology=()=>{
+  const n=N[S.sel]||N.checkout;
+  const outs=EDGES.filter(e=>e[0]===n.id), ins=EDGES.filter(e=>e[1]===n.id);
+  const fms=FMS.filter(f=>f.svc===n.id);
+  const factors=[['Share of journey traces',n.id==='checkout'?0.98:0.6],['Synchronous on the path',n.id==='kafka'?0.1:0.9],['Failure propagates upstream',n.crit==='critical'?0.85:0.5],['No fallback or alternative',n.crit==='critical'?0.8:0.4]];
+  return `${lifecycle()}
+  <div class="page-head"><div class="grow"><span class="eyebrow">Stage 3 · Understand</span><h1>Service topology</h1><p class="muted">Built from traces, code and manifests. Click a service to see why it matters and what the evidence is.</p></div>
+   <div class="seg" role="group" aria-label="Lens"><button data-lens="journey" class="${S.lens==='journey'?'on':''}">This journey</button><button data-lens="all" class="${S.lens==='all'?'on':''}">Everything seen</button></div>
+   <div class="seg" role="group" aria-label="Overlay">${[['criticality','Criticality'],['latency','Latency'],['errors','Errors'],['fmea','Failure modes']].map(([k,l])=>`<button data-overlay="${k}" class="${S.overlay===k?'on':''}">${l}</button>`).join('')}</div></div>
+  <div class="grid split">
+   <div class="panel" style="padding:10px">${renderMap({lens:S.lens,overlay:S.overlay,sel:n.id})}</div>
+   <div class="panel">
+    <div class="panel-h"><div><span class="eyebrow">${esc(n.lang)}</span><h2 class="mono" style="font-family:var(--f-mono);font-size:17px">${n.label}</h2></div><span class="sp"><span class="pill" style="background:transparent;border:1px solid ${critVar[n.crit]};color:${critVar[n.crit]}">${critLbl[n.crit]}</span></span></div>
+    <div class="grid g3" style="gap:8px">
+     <div><div class="eyebrow">p95</div><b class="num">${n.p95} ms</b></div><div><div class="eyebrow">Errors</div><b class="num">${n.err.toFixed(2)}%</b></div><div><div class="eyebrow">Rate</div><b class="num">${n.rps}/s</b></div></div>
+    ${n.on?`<div><div class="panel-h" style="margin-bottom:6px"><span class="eyebrow">Criticality score</span><span class="sp"><b class="num">${(n.score||({critical:0.78,high:0.55,supporting:0.24}[n.crit])).toFixed(2)}</b></span></div>
+     ${factors.map(([k,v])=>`<div style="display:grid;grid-template-columns:1fr 90px;gap:8px;align-items:center;font-size:12.5px;margin:3px 0"><span class="muted">${k}</span><div class="bar"><i style="width:${v*100}%"></i></div></div>`).join('')}
+     <p class="faint" style="font-size:12px;margin-top:4px">Computed by a graph algorithm, not the model. You can override the label with a reason.</p></div>`:'<p class="muted">Seen in traces but not on this journey.</p>'}
+    <div><span class="eyebrow">Calls</span><div class="rows" style="font-size:13px">
+     ${outs.map(e=>`<div class="row"><span class="grow mono">→ ${N[e[1]].label}</span>${e[2]&&e[2].async?'<span class="pill">async</span>':'<span class="pill">sync</span>'}${e[2]&&e[2].conflict?'<span class="pill high">HTTP vs gRPC</span>':''}</div>`).join('')||'<div class="row faint">No outgoing calls</div>'}
+     ${ins.length?`<div class="row faint">Called by ${ins.map(e=>N[e[0]].label).join(', ')}</div>`:''}</div></div>
+    ${n.id==='checkout'?`<div><span class="eyebrow">From the code</span><dl class="kv" style="margin-top:4px"><dt>Timeouts</dt><dd>shipping 5 s · payment 3 s</dd><dt>Retries</dt><dd>payment ×2, no backoff</dd><dt>Fallbacks</dt><dd>none found</dd></dl></div>`:''}
+    <div class="chips">${ev('trace','433 traces')}${ev('code','main.go')}${ev('manifest','docker-compose.yml')}</div>
+    ${fms.length?`<a class="btn sm" href="#fmea" data-fmjump="${fms[0].id}">${fms.length} failure mode${fms.length>1?'s':''} on this service →</a>`:''}
+   </div>
+  </div>
+  ${gateCard('G1','Approve journey map','One approval covers journey, topology, code findings and criticality.')}`;
+};
+
+V.fmea=()=>{
+  let list=FMS.slice();
+  if(S.fmFilter==='ch') list=list.filter(f=>f.level!=='med');
+  if(S.heatCell){const [sb,ob]=S.heatCell; list=list.filter(f=>Math.ceil(f.s/2)===sb&&Math.ceil(f.o/2)===ob);}
+  list.sort((a,b)=>b.s-a.s||b.rpn-a.rpn);
+  const f=FMS.find(x=>x.id===S.fmSel)||list[0];
+  const counts={crit:FMS.filter(x=>x.level==='crit').length,high:FMS.filter(x=>x.level==='high').length,med:FMS.filter(x=>x.level==='med').length};
+  // heat matrix: rows severity band 5..1, cols occurrence band 1..5
+  let heat=`<div class="heat" role="grid" aria-label="Severity by occurrence"><span></span>${[1,2,3,4,5].map(o=>`<span class="ax">O ${o*2-1}–${o*2}</span>`).join('')}`;
+  for(let sb=5;sb>=1;sb--){
+    heat+=`<span class="ax" style="padding-right:4px">S ${sb*2-1}–${sb*2}</span>`;
+    for(let ob=1;ob<=5;ob++){
+      const c=FMS.filter(x=>Math.ceil(x.s/2)===sb&&Math.ceil(x.o/2)===ob).length;
+      const risk=sb+ob; const bg=risk>=8?'var(--crit-soft)':risk>=6?'var(--high-soft)':risk>=4?'var(--med-soft)':'var(--surface-2)';
+      const fg=risk>=8?'var(--crit)':risk>=6?'var(--high)':'var(--med)';
+      const on=S.heatCell&&S.heatCell[0]===sb&&S.heatCell[1]===ob;
+      heat+=`<button class="cell ${c?'':'empty'} ${on?'on':''}" style="background:${bg};color:${fg}" ${c?`data-heat="${sb},${ob}"`:'tabindex="-1" aria-hidden="true"'}>${c||'·'}</button>`;
+    }
+  }
+  heat+='</div>';
+  const code=f.file!=='—'?`<div class="code"><span class="ln">${f.line-1}</span>  if err := p.Publish(ctx, msg); err != nil {
+<span class="hl"><span class="ln">${f.line}</span>      log.Warn("publish failed", "order", id, "err", err)</span>
+<span class="ln">${f.line+1}</span>  }
+<span class="ln">${f.line+2}</span>  return &amp;pb.PlaceOrderResponse{Order: order}, nil</div>`:'';
+  return `${lifecycle()}
+  <div class="page-head"><div class="grow"><span class="eyebrow">Stage 4 · Assess risk</span><h1>Failure modes and effects</h1><p class="muted">Scored by rules where there is evidence and by the model where there is not. Critical and high modes go forward to SLI design.</p></div>
+   <div class="seg" role="group" aria-label="Filter"><button data-fmf="ch" class="${S.fmFilter==='ch'?'on':''}">Critical + high (${counts.crit+counts.high})</button><button data-fmf="all" class="${S.fmFilter==='all'?'on':''}">All (${FMS.length})</button></div></div>
+  <div class="grid g4">
+   <div class="tile"><span class="eyebrow">Critical</span><span class="big num" style="color:var(--crit)">${counts.crit}</span><span class="muted">Severity 9–10</span></div>
+   <div class="tile"><span class="eyebrow">High</span><span class="big num" style="color:var(--high)">${counts.high}</span><span class="muted">Severity 7–8 or RPN ≥ 200</span></div>
+   <div class="tile"><span class="eyebrow">Services analysed</span><span class="big num">11 / 14</span><span class="muted">email, quote, accounting: declared only</span></div>
+   <div class="tile"><span class="eyebrow">Evidence sources</span><span class="big num">3</span><div class="chips">${ev('code','6')}${ev('trace','3')}${ev('manifest','2')}</div></div>
+  </div>
+  <div class="grid split-r">
+   <div class="panel"><div class="panel-h"><h3>Risk matrix</h3><span class="sp">${S.heatCell?'<button class="btn sm" data-heat="clear">Clear filter</button>':'<span class="faint" style="font-size:12px">Click a cell to filter</span>'}</span></div>${heat}
+    <div class="rows" style="margin-top:4px">${list.map(x=>`<div class="row click ${x.id===f.id?'sel':''}" data-fm="${x.id}"><span class="sev" style="background:var(--${x.level})"></span><div class="grow"><div style="font-weight:500">${esc(x.title)}</div><div class="faint mono" style="font-size:11.5px">${N[x.svc].label} · S${x.s} O${x.o} D${x.d} · RPN ${x.rpn}</div></div>${lvlPill(x.level)}</div>`).join('')||'<div class="row faint">No failure modes in this cell.</div>'}</div>
+   </div>
+   <div class="panel">
+    <div class="panel-h"><div><span class="eyebrow mono">${f.id} · ${N[f.svc].label}</span><h2>${esc(f.title)}</h2></div><span class="sp">${lvlPill(f.level)}</span></div>
+    <div class="grid g2" style="gap:12px"><div><div class="eyebrow">Effect on the user</div><p>${esc(f.effect)}</p></div><div><div class="eyebrow">Cause</div><p>${esc(f.cause)}</p></div></div>
+    <div class="grid g4" style="gap:8px">${[['Severity',f.s],['Occurrence',f.o],['Detection',f.d],['RPN',f.rpn]].map(([k,v])=>`<div style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px"><div class="eyebrow">${k}</div><b class="num" style="font-family:var(--f-display);font-size:20px">${v}</b></div>`).join('')}</div>
+    <div class="note"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="pill ai">AI rationale</span>${trust(f.status)}</div><p>${esc(f.ai)}</p></div>
+    ${code?`<div><div class="panel-h" style="margin-bottom:6px"><span class="eyebrow">Evidence</span><span class="sp">${ev(f.src,f.file+':'+f.line)}</span></div>${f.id==='FM1'?code:`<p class="faint" style="font-size:12.5px">Cited at <span class="mono">${f.file}:${f.line}</span>. Citation checked against the commit.</p>`}</div>`:'<p class="faint">No code evidence. Declared from manifest.</p>'}
+    <div><div class="eyebrow">Recommended actions</div><ul style="margin:4px 0 0;padding-left:18px">${f.id==='FM1'?'<li>Add a transactional outbox for order events</li><li>Count failed publishes as a metric</li><li>Measure with an order durability SLI</li>':'<li>Cover with an SLI at the nearest measurement point</li><li>Add a regression test for the cause</li>'}</ul></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${f.status==='proposed'?`<button class="btn primary sm" data-verify="${f.id}">Verify</button>`:''}<button class="btn sm" data-act="adjust">Adjust scores…</button><button class="btn sm ghost" data-act="reject">Reject</button>${f.sli?`<a class="btn sm" href="#sli" data-slijump="${f.sli}">Measured by ${SL[f.sli].name} →</a>`:'<span class="pill crit">No SLI yet</span>'}</div>
+   </div>
+  </div>
+  ${gateCard('G2','Approve failure modes',`${FMS.filter(x=>x.status==='proposed').length} modes are still AI proposals. Verify or reject them before approving.`,FMS.every(x=>x.status!=='proposed'))}`;
+};
+
+V.sli=()=>{
+  const fmCH=FMS.filter(f=>f.level!=='med').sort((a,b)=>b.s-a.s||b.rpn-a.rpn);
+  const s=SL[S.sliSel];
+  return `${lifecycle()}
+  <div class="page-head"><div class="grow"><span class="eyebrow">Stage 5 · Measure</span><h1>Service level indicators</h1><p class="muted">Every critical and high failure mode needs an SLI or a written waiver. SLIs are good events divided by valid events, counted in 1-minute buckets.</p></div>
+   <div class="seg"><button class="on">Traceability</button><a class="btn sm ghost" href="#topology" data-overlayjump="sli">See on map</a></div></div>
+  <div class="panel"><div class="panel-h"><h2>Failure mode → SLI</h2><span class="sp"><span class="pill ok">${fmCH.filter(f=>f.sli&&SL[f.sli].status==='verified').length} covered</span><span class="pill ai">${fmCH.filter(f=>f.sli&&SL[f.sli].status!=='verified').length} proposed</span><span class="pill crit">${fmCH.filter(f=>!f.sli&&!f.waived).length} uncovered</span></span></div>
+   <div class="tbl-wrap"><table><thead><tr><th style="width:8px"></th><th>Failure mode</th><th>Service</th><th>RPN</th><th>Measured by</th><th>Status</th></tr></thead><tbody>
+   ${fmCH.map(f=>{const sl=f.sli&&SL[f.sli];return `<tr class="${sl?'click':''} ${sl&&sl.id===s.id?'sel':''}" ${sl?`data-sli="${sl.id}"`:''}><td><span class="sev" style="background:var(--${f.level});height:20px"></span></td><td>${esc(f.title)}</td><td class="mono">${N[f.svc].label}</td><td class="num">${f.rpn}</td>
+     <td>${sl?esc(sl.name):f.waived?'<span class="muted">Waived: covered by checkout availability; reason recorded</span>':`<button class="btn sm ai" data-act="propose-sli" data-fmid="${f.id}">Propose SLI</button> <button class="btn sm" data-act="waive" data-fmid="${f.id}">Waive…</button>`}</td>
+     <td>${!sl?(f.waived?'<span class="pill">Waived</span>':'<span class="pill crit">Uncovered</span>'):sl.status==='verified'?'<span class="pill ok">Covered</span>':'<span class="pill ai">AI proposed</span>'}</td></tr>`}).join('')}
+   </tbody></table></div></div>
+  <div class="grid split-r">
+   <div class="panel"><h3>Indicators</h3><div class="rows">${SLIS.map(x=>`<div class="row click ${x.id===s.id?'sel':''}" data-sli="${x.id}"><div class="grow"><b>${x.name}</b><div class="faint" style="font-size:12px">${x.kind} · ${x.boundary?'user boundary':'component'}</div></div>${x.status==='proposed'?'<span class="pill ai">Proposed</span>':`<span class="num mono">${x.base.toFixed(2)}%</span>`}</div>`).join('')}</div></div>
+   <div class="panel ${s.status==='proposed'?'proposed':''}">
+    <div class="panel-h"><div><span class="eyebrow">${s.kind}${s.boundary?' · user boundary':''}</span><h2>${s.name}</h2></div><span class="sp">${trust(s.status)}</span></div>
+    <dl class="kv"><dt>Measured at</dt><dd class="mono">${esc(s.at)}</dd><dt>Good event</dt><dd>${esc(s.good)}</dd><dt>Valid event</dt><dd>${esc(s.valid)}</dd><dt>Window</dt><dd>30 days rolling</dd><dt>Covers</dt><dd>${s.fm.map(id=>`<span class="pill ${FMS.find(f=>f.id===id).level}">${id}</span>`).join(' ')}</dd></dl>
+    <div><div class="panel-h" style="margin-bottom:4px"><span class="eyebrow">Baseline from OpenTelemetry, daily view of 1-minute buckets</span><span class="sp">${s.base!=null?`<b class="num">${s.base.toFixed(2)}%</b>`:''}</span></div>${spark(s.series,320,60)}</div>
+    ${s.status==='proposed'?`<div class="note"><span class="pill ai" style="align-self:flex-start">Why the AI proposed this</span><p>${s.id==='SLI4'?'FM1 loses paid orders silently and no current SLI would notice. The journey has an async tail, so a durability SLI is allowed by the menu. Kafka consumer lag is not instrumented yet; see Alerts &amp; instrumentation.':'Stale rates produce wrong totals that no availability or latency SLI would catch. Sampling a fresh rate per order gives a direct correctness measure. Needs a new span attribute on Convert.'}</p>
+      <div class="acts"><button class="btn primary sm" data-verify-sli="${s.id}">Verify SLI</button><button class="btn sm">Edit definition</button><button class="btn sm ghost">Reject</button></div></div>`:''}
+   </div>
+  </div>
+  ${gateCard('G3','Approve SLIs',S.gates.G2!=='approved'?'Gate 2 must be approved first.':`${fmCH.filter(f=>!f.sli&&!f.waived).length} uncovered and ${SLIS.filter(x=>x.status==='proposed').length} proposed. Cover, waive or verify before approving.`,S.gates.G2==='approved'&&SLIS.every(x=>x.status!=='proposed')&&fmCH.every(f=>f.sli||f.waived))}`;
+};
+
+V.slo=()=>{
+  const s=SL[S.sloSli]; const base=s.base;
+  // Illustration only: in the product these figures come from the core crate (R13), never UI arithmetic.
+  const t=S.target, budgetMin=(1-t/100)*43200, used=base!=null?((100-base)/(100-t))*100:null;
+  const verdict=used==null?'Run a baseline first':used<=60?'Comfortable':used<=100?'Tight':'Baseline misses this target';
+  const vcls=used==null?'':used<=60?'ok':used<=100?'high':'crit';
+  const opts=[[99,'Cautious'],[99.5,'Balanced'],[99.9,'Ambitious']];
+  const signers=[['owner','Checkout service owner'],['sre','SRE lead'],['product','Product owner']];
+  const allSigned=Object.values(S.signed).every(Boolean);
+  return `${lifecycle()}
+  <div class="page-head"><div class="grow"><span class="eyebrow">Stage 6 · Agree</span><h1>Set and approve SLOs</h1><p class="muted">The workbench shows what each target would have meant against the baseline. People pick the target and sign it off.</p></div>
+   <div class="seg" role="group" aria-label="SLI">${SLIS.filter(x=>x.status==='verified').slice(0,3).map(x=>`<button data-slo-sli="${x.id}" class="${x.id===s.id?'on':''}">${x.name}</button>`).join('')}</div></div>
+  <div class="grid split">
+   <div class="panel"><div class="panel-h"><h2>${s.name}</h2><span class="sp"><span class="pill out">30-day rolling window</span><span class="pill acc">Baseline ${base.toFixed(2)}%</span></span></div>
+    <div class="grid g3" style="gap:10px">${opts.map(([v,l])=>{const u=((100-base)/(100-v))*100;return `<button class="tile" data-target="${v}" style="text-align:left;${Math.abs(t-v)<1e-9?'border:2px solid var(--accent)':''}"><span class="eyebrow">${l}${v===99.5?' · suggested':''}</span><span class="big num">${v}%</span><span class="muted num" style="font-size:12.5px">${((1-v/100)*43200).toFixed(0)} bad min / 30 d</span><span class="num" style="font-size:12.5px;color:var(--${u<=60?'ok':u<=100?'high':'crit'})">${u<=100?`Baseline uses ${u.toFixed(0)}%`:'Baseline misses it'}</span></button>`}).join('')}</div>
+    <div class="field"><label for="tgt">Fine-tune target: <span class="num mono">${t.toFixed(2)}%</span></label><input id="tgt" type="range" min="98" max="99.99" step="0.01" value="${t}" style="width:100%;accent-color:var(--accent)"></div>
+    <div class="grid g3" style="gap:10px">
+     <div class="tile"><span class="eyebrow">Error budget</span><span class="big num">${budgetMin.toFixed(0)} min</span><span class="muted">per 30 days</span></div>
+     <div class="tile"><span class="eyebrow">Baseline would use</span><span class="big num" style="color:var(--${vcls})">${used>999?'>999':used.toFixed(0)}%</span><span class="muted">of that budget</span></div>
+     <div class="tile"><span class="eyebrow">Verdict</span><span class="big" style="font-size:18px;color:var(--${vcls})">${verdict}</span></div>
+    </div>
+    <div><div class="eyebrow" style="margin-bottom:4px">Baseline against target</div>${spark(s.series,560,70,t)}</div>
+    <p class="faint" style="font-size:12px">Figures shown are computed by the workbench's SLO engine from the baseline. Example data.</p>
+   </div>
+   <div class="panel"><h2>Burn-rate alerts this creates</h2>
+    <div class="tbl-wrap"><table><thead><tr><th>Window</th><th>Burn</th><th>Action</th></tr></thead><tbody>
+     <tr><td class="mono">1 h / 5 m</td><td class="num">14.4×</td><td><span class="pill crit">Page</span></td></tr>
+     <tr><td class="mono">6 h / 30 m</td><td class="num">6×</td><td><span class="pill crit">Page</span></td></tr>
+     <tr><td class="mono">3 d / 6 h</td><td class="num">1×</td><td><span class="pill med">Ticket</span></td></tr></tbody></table></div>
+    <div class="note"><span class="pill ai" style="align-self:flex-start">AI draft · error budget policy</span><p>When less than 25% of the budget remains, feature releases to checkout pause until the burn rate is below 1× for 24 hours. Reliability work takes priority in the next sprint.</p><div class="acts"><button class="btn sm">Edit</button><button class="btn sm" data-note-ok="policy">Accept wording</button></div></div>
+    <div><div class="eyebrow">Sign-off</div><div class="rows">${signers.map(([k,l])=>`<div class="row"><span class="grow">${l}</span>${S.signed[k]?'<span class="pill ok">Signed</span>':`<button class="btn sm" data-sign="${k}">Sign</button>`}</div>`).join('')}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm">Export OpenSLO</button><button class="btn sm">Export Prometheus rules</button></div>
+   </div>
+  </div>
+  ${gateCard('G4','Approve SLOs',allSigned?'All three people have signed. Approving publishes the SLOs and starts tracking the budget.':'Needs all three signatures.',allSigned)}`;
+};
+
+V.incidents=()=>{
+  const i=INCIDENTS.find(x=>x.id===S.incSel); const fm=FMS.find(f=>f.id===i.fm);
+  const burn=[0.6,0.7,0.8,0.7,0.9,1.1,4.2,11.8,14.2,13.1,9.4,3.0,1.2,0.8,0.7,0.6];
+  const w=560,h=90,mx=16,X=k=>k/(burn.length-1)*(w-10)+5,Y=v=>h-8-v/mx*(h-18);
+  return `<div class="page-head"><div class="grow"><span class="eyebrow">Operate · Preview</span><h1>Incidents and root cause</h1><p class="muted">Incidents arrive already linked to the journey, the SLO they burned and the failure mode they most resemble. The AI drafts hypotheses; people confirm the cause.</p></div></div>
+  <div class="grid split-r">
+   <div class="panel"><h3>Recent incidents</h3><div class="rows">${INCIDENTS.map(x=>`<div class="row click ${x.id===i.id?'sel':''}" data-inc="${x.id}"><span class="sev" style="background:var(--${x.sev==='SEV1'?'crit':x.sev==='SEV2'?'high':'med'})"></span><div class="grow"><b>${x.title}</b><div class="faint mono" style="font-size:11.5px">${x.id} · ${x.start} · ${x.dur} · budget ${x.budget}</div></div><span class="pill out">${x.sev}</span></div>`).join('')}</div></div>
+   <div class="panel"><div class="panel-h"><div><span class="eyebrow mono">${i.id} · ${i.state}</span><h2>${i.title}</h2></div><span class="sp"><span class="pill crit">Peak burn ${i.burn}×</span></span></div>
+    <div><div class="eyebrow">Checkout availability burn rate</div>
+     <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Burn rate during the incident"><title>Burn rate</title>
+      <line x1="0" x2="${w}" y1="${Y(14.4)}" y2="${Y(14.4)}" stroke="var(--crit)" stroke-dasharray="3 3"/><text x="${w-4}" y="${Y(14.4)-4}" text-anchor="end" font-size="10" fill="var(--crit)">page 14.4×</text>
+      <line x1="0" x2="${w}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--line-2)" stroke-dasharray="2 3"/>
+      <polygon points="5,${h-8} ${burn.map((v,k)=>`${X(k)},${Y(v)}`).join(' ')} ${w-5},${h-8}" fill="var(--crit)" fill-opacity=".14"/>
+      <polyline points="${burn.map((v,k)=>`${X(k)},${Y(v)}`).join(' ')}" fill="none" stroke="var(--crit)" stroke-width="1.8"/>
+      <line x1="${X(5.6)}" x2="${X(5.6)}" y1="4" y2="${h-8}" stroke="var(--ai)" stroke-width="1.5"/><text x="${X(5.6)+4}" y="14" font-size="10" fill="var(--ai)">deploy shipping v2.3.1</text></svg></div>
+    <div class="grid g2" style="gap:14px">
+     <div>${renderMap({blast:i.blast,compact:true,overlay:'criticality'})}<p class="faint" style="font-size:12px;margin-top:4px">Blast radius from traces with errors during the window.</p></div>
+     <div class="timeline"><div class="eyebrow">Correlated signals</div>
+      ${[['13:58','var(--ai)','Deploy: shipping v2.3.1 (quote client pool 4 → 1)'],['14:02','var(--crit)','checkout PlaceOrder 5xx rises to 4.1%'],['14:03','var(--high)','shipping → quote p99 at 5.0 s (timeout)'],['14:06','var(--crit)','Page: fast burn 1 h / 5 m'],['14:15','var(--ok)','Rollback to v2.3.0'],['14:19','var(--ok)','Burn rate back under 1×']].map(([t,c,x])=>`<div class="tl-ev"><time>${t}</time><span class="tl-dot" style="background:${c}"></span><span>${x}</span></div>`).join('')}</div>
+    </div>
+    <div class="note"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ai">AI root-cause hypotheses</span><span class="faint" style="font-size:12px">ranked by evidence</span></div>
+     ${[['Quote client pool reduced in shipping v2.3.1 caused queueing and timeouts',0.82,'Matches '+fm.id+' “'+fm.title+'”. Deploy 4 min before onset; quote span wait time rose 30×.'],['Quote service capacity drop',0.11,'No CPU or restart events on quote.'],['Network issue between checkout and shipping',0.07,'Other shipping callers unaffected.']].map(([h,c,e],k)=>`<div style="display:grid;grid-template-columns:1fr 64px;gap:10px;align-items:start;padding-top:${k?8:0}px;border-top:${k?'1px solid var(--line)':'0'}"><div><b>${h}</b><div class="muted" style="font-size:12.5px">${e}</div></div><div style="text-align:right"><b class="num">${Math.round(c*100)}%</b><div class="bar" style="margin-top:4px"><i style="width:${c*100}%;background:var(--ai)"></i></div></div></div>`).join('')}
+     <div class="acts"><button class="btn primary sm" data-act="confirm-rca">Confirm first as root cause</button><button class="btn sm">Ask for more evidence</button><button class="btn sm">Draft postmortem</button></div></div>
+    <div class="row" style="border:0;padding:0"><span class="grow muted" style="font-size:13px">Follow-ups feed back into design: raise FM3 occurrence from 5 to 6, add a fallback quote.</span><a class="btn sm" href="#fmea" data-fmjump="FM3">Open ${fm.id}</a></div>
+   </div>
+  </div>`;
+};
+
+V.toil=()=>{
+  const t=TOIL.find(x=>x.id===S.toilSel);
+  return `<div class="page-head"><div class="grow"><span class="eyebrow">Operate · Preview</span><h1>Toil and automation</h1><p class="muted">Repeated manual work found in tickets, runbooks and incident timelines, ranked by hours saved and how safe it is to automate.</p></div></div>
+  <div class="grid g3">
+   <div class="tile"><span class="eyebrow">Toil found, last 30 days</span><span class="big num">${(TOIL.reduce((a,x)=>a+x.freq*x.mins,0)/60).toFixed(1)} h</span><span class="muted">across ${TOIL.length} tasks</span></div>
+   <div class="tile"><span class="eyebrow">Safe to automate</span><span class="big num">3</span><span class="muted">fit score ≥ 0.75</span></div>
+   <div class="tile"><span class="eyebrow">Automations live</span><span class="big num">0</span><span class="muted">Drafts need review before they run</span></div>
+  </div>
+  <div class="grid split">
+   <div class="panel"><h3>Candidates</h3><div class="tbl-wrap"><table><thead><tr><th>Task</th><th>Times</th><th>Hours</th><th>Fit</th><th>Risk</th></tr></thead><tbody>
+    ${TOIL.map(x=>`<tr class="click ${x.id===t.id?'sel':''}" data-toil="${x.id}"><td><b>${x.task}</b><div class="faint" style="font-size:12px">${x.src}</div></td><td class="num">${x.freq}</td><td class="num">${(x.freq*x.mins/60).toFixed(1)}</td><td style="min-width:90px"><div class="bar"><i style="width:${x.fit*100}%"></i></div><span class="num faint" style="font-size:11px">${x.fit.toFixed(2)}</span></td><td><span class="pill ${x.risk==='Low'?'ok':x.risk==='Medium'?'high':'crit'}">${x.risk}</span></td></tr>`).join('')}
+   </tbody></table></div></div>
+   <div class="panel proposed"><div class="panel-h"><span class="pill ai">AI-drafted automation</span><span class="sp">${trust('proposed')}</span></div><h2>${t.task}</h2>
+    <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px"><li>Trigger: cart availability SLI below 99% for 3 minutes and Valkey failover event</li><li>Check: new Valkey primary is healthy</li><li>Act: rolling restart of cart, one pod at a time</li><li>Verify: cart SLI back above 99.9% within 5 minutes</li><li>Else: stop and page the on-call engineer</li></ol>
+    <div><div class="eyebrow">Guardrails</div><div class="chips" style="margin-top:4px"><span class="pill out">Max 1 run per hour</span><span class="pill out">Dry run first</span><span class="pill out">Never during a SEV1</span><span class="pill out">Audit log</span></div></div>
+    <div class="acts" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary sm" data-act="dryrun">Run dry run</button><button class="btn sm">Edit steps</button><button class="btn sm">Export as runbook</button></div>
+   </div>
+  </div>`;
+};
+
+V.alerts=()=>`<div class="page-head"><div class="grow"><span class="eyebrow">Operate · Preview</span><h1>Alerts and instrumentation</h1><p class="muted">Alerts come from SLOs, not from guesses at thresholds. Gaps in telemetry show up as tasks with the code needed to close them.</p></div></div>
+  <div class="grid split">
+   <div class="panel"><div class="panel-h"><h2>Alert policies</h2><span class="sp"><span class="pill out">From SLO</span></span></div>
+    <div class="tbl-wrap"><table><thead><tr><th>SLO</th><th>Rule</th><th>Severity</th><th>Noise, last 30 d</th></tr></thead><tbody>
+     <tr><td>Checkout availability 99.5%</td><td class="mono">burn 14.4× over 1 h and 5 m</td><td><span class="pill crit">Page</span></td><td class="num">1 (INC-2311)</td></tr>
+     <tr><td>Checkout availability 99.5%</td><td class="mono">burn 6× over 6 h and 30 m</td><td><span class="pill crit">Page</span></td><td class="num">0</td></tr>
+     <tr><td>Checkout latency 99%</td><td class="mono">burn 14.4× over 1 h and 5 m</td><td><span class="pill crit">Page</span></td><td class="num">2</td></tr>
+     <tr><td>Payment correctness 99.95%</td><td class="mono">burn 1× over 3 d and 6 h</td><td><span class="pill med">Ticket</span></td><td class="num">0</td></tr>
+     <tr class="proposed"><td>Legacy: CPU &gt; 80% on checkout</td><td class="mono">static threshold</td><td><span class="pill">Page</span></td><td class="num">23</td></tr>
+    </tbody></table></div>
+    <div class="note"><span class="pill ai" style="align-self:flex-start">AI suggestion</span><p>The CPU alert paged 23 times with no SLO impact on any of them. Downgrade it to a dashboard signal and rely on burn-rate alerts.</p><div class="acts"><button class="btn sm" data-note-ok="cpu">Accept</button><button class="btn sm ghost">Keep as is</button></div></div>
+   </div>
+   <div class="panel"><div class="panel-h"><h2>Instrumentation gaps</h2><span class="sp"><span class="pill crit">2 blocking</span></span></div>
+    <div class="rows">
+     <div class="row"><span class="sev" style="background:var(--crit)"></span><div class="grow"><b>No counter for failed order publishes</b><div class="muted" style="font-size:12.5px">Needed by Order durability SLI (FM1)</div></div></div>
+     <div class="row"><span class="sev" style="background:var(--crit)"></span><div class="grow"><b>No consumer lag metric on fraud-detection</b><div class="muted" style="font-size:12.5px">Needed by Order durability SLI (FM8)</div></div></div>
+     <div class="row"><span class="sev" style="background:var(--high)"></span><div class="grow"><b>Payment errors lack <span class="mono">error.type</span></b><div class="muted" style="font-size:12.5px">Client and server errors cannot be told apart (FM7)</div></div></div>
+    </div>
+    <div><div class="panel-h" style="margin-bottom:6px"><span class="eyebrow">Suggested change · src/checkout/main.go</span><span class="sp"><span class="pill ai">AI draft</span></span></div>
+<div class="code">publishFailures, _ := meter.Int64Counter(
+    "app.order.publish.failures",
+    metric.WithDescription("Orders that could not be published"))
+...
+if err := p.Publish(ctx, msg); err != nil {
+    publishFailures.Add(ctx, 1)
+    return nil, status.Errorf(codes.Unavailable, "publish: %v", err)
+}</div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary sm" data-act="pr">Open change as draft PR</button><button class="btn sm">Copy snippet</button></div>
+   </div>
+  </div>`;
+
+/* ---------- Copilot content per screen ---------- */
+const CP = {
+  overview:{notes:[{id:'o1',t:'Two critical failure modes sit on the async tail (Kafka). No current SLI covers it, so a paid order could vanish without any alert.',ev:['code','trace'],act:'Open SLIs',href:'#sli'}],
+    prompts:['What should I do next?','Summarise this journey for a review','Which service is the biggest risk?']},
+  journey:{notes:[{id:'j1',t:'Steps 7 and 8 were inferred from spans after PlaceOrder. Confirm them so the async tail is analysed.',ev:['trace'],act:'Confirm both'}],
+    prompts:['Is anything missing from these steps?','Which steps are asynchronous?']},
+  ingest:{notes:[{id:'i1',t:'Manifest declares gRPC from checkout to shipping, but 433 traces show HTTP. Traces win; conflict is recorded.',ev:['trace','manifest'],act:'Mark reviewed'},{id:'i2',t:'email is Ruby, which the code analyser does not support. Failure modes for it will be declared, not extracted.',ev:['code'],act:'Got it'}],
+    prompts:['What could I add to improve coverage?','Why is cart only partially parsed?']},
+  topology:{notes:[{id:'t1',t:'payment has a 0.61% error rate and checkout retries it twice without backoff. That retry may double-charge (see FM2).',ev:['trace','code'],act:'Show FM2',href:'#fmea',fm:'FM2'}],
+    prompts:['Why is checkout on the critical path?','What happens if shipping is slow?','Explain the conflict on shipping']},
+  fmea:{notes:[{id:'f1',t:'FM1 and FM8 are still proposals. FM1 has a code citation that checks out; FM8 relies on a missing lag metric.',ev:['code'],act:'Open FM1',fm:'FM1'},{id:'f2',t:'Detection for FM5 is 7 because no signal checks price correctness. A correctness SLI would lower it to 3.',ev:['code'],act:'Open SLIs',href:'#sli'}],
+    prompts:['Explain the severity of FM1','Which modes share a root cause?','What did you not analyse?']},
+  sli:{notes:[{id:'s1',t:'For “Stale exchange rates”, a correctness SLI could compare order totals with a fresh rate sample. It needs a new span attribute.',ev:['code'],act:'Draft this SLI'}],
+    prompts:['Is the latency threshold right?','Why not use p99 for latency?','What does a waiver need?']},
+  slo:{notes:[{id:'p1',t:'99.9% looks attractive, but the baseline had two bad days (Nov 21 and Nov 27) that alone exceed its budget.',ev:['trace'],act:'Got it'}],
+    prompts:['Compare 99.5% and 99.9% for the business','Draft the review note for sign-off']},
+  incidents:{notes:[{id:'n1',t:'INC-2311 matches FM3 closely. Its occurrence score should rise from 5 to 6.',ev:['trace','human'],act:'Propose update',fm:'FM3'}],
+    prompts:['Draft the postmortem','Has this happened before?','What was the user impact?']},
+  toil:{notes:[{id:'x1',t:'“Refresh currency rates by hand” also causes FM5. Automating it removes both toil and a high failure mode.',ev:['human','code'],act:'Draft automation'}],
+    prompts:['Which automation saves the most time?','What could go wrong with the cart restart?']},
+  alerts:{notes:[{id:'a1',t:'Two SLIs cannot be measured until the gaps on the right are closed. Draft PRs are ready to review.',ev:['code'],act:'Got it'}],
+    prompts:['Which alerts are noisy?','Explain multi-window burn rates']}
+};
+const ANSWERS = {
+  'What should I do next?':'Gate 2 is waiting. Verify FM1 and FM8 on the Failure modes page (both have evidence attached), then approve. After that, cover “Stale exchange rates” in SLIs.',
+  'Which service is the biggest risk?':'checkout. It is synchronous for every order, has no fallbacks, and owns FM1 (RPN 540) and FM3. payment is second because of FM2.',
+  'Why is checkout on the critical path?':'Score 0.86 from four inputs: 98% of journey traces pass through it, it is synchronous, its failures reach the user, and no alternative route exists. These come from the graph, not from me.',
+  'Explain the severity of FM1':'Severity 10 is set by rule: money is taken and no order exists. I did not choose it. My part was finding the code that only logs the publish error (main.go:287).',
+  'Why not use p99 for latency?':'Percentiles are for display. The SLI counts each request as good or bad against a threshold (1,200 ms), so it can be summed over 30 days and turned into an error budget.'
+};
+
+function renderCopilot(){
+  const c=CP[S.route]||CP.overview; const chat=S.chat[S.route]||[];
+  $('#copilot').innerHTML=`<div class="cp-head"><span style="color:var(--ai)">${'<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1l1.4 3.6L12 6 8.4 7.4 7 11 5.6 7.4 2 6l3.6-1.4z" fill="currentColor"/></svg>'}</span><h3>Copilot</h3><span class="faint" style="font-size:12px">sees: ${esc((DESIGN.concat(OPERATE).find(d=>d.id===S.route)||{name:'Overview'}).name)}</span><button class="btn sm ghost" id="cpClose" style="margin-left:auto" aria-label="Close copilot">✕</button></div>
+  <div class="cp-body" id="cpBody"><div class="eyebrow">Noticed on this page</div>
+   ${c.notes.map(n=>`<div class="note ${S.notesDone[n.id]?'done':''}"><p>${esc(n.t)}</p><div class="chips">${n.ev.map(e=>ev(e,e)).join('')}</div>${S.notesDone[n.id]?'<span class="faint" style="font-size:12px">Done</span>':`<div class="acts">${n.href?`<a class="btn sm ai" href="${n.href}" data-note="${n.id}" ${n.fm?`data-fmjump="${n.fm}"`:''}>${n.act}</a>`:`<button class="btn sm ai" data-note="${n.id}" ${n.fm?`data-fmjump="${n.fm}"`:''}>${n.act}</button>`}<button class="btn sm ghost" data-note="${n.id}">Dismiss</button></div>`}</div>`).join('')}
+   ${chat.map(m=>`<div class="msg ${m.me?'me':'bot'}">${esc(m.t)}</div>`).join('')}
+  </div>
+  <div class="cp-foot"><div class="chips">${c.prompts.map(p=>`<button class="chip" data-ask="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+   <form class="cp-form" id="cpForm"><input class="input" id="cpIn" placeholder="Ask about this journey…" aria-label="Ask the copilot"><button class="btn primary" type="submit">Ask</button></form>
+   <p class="disclaimer">Answers use verified and approved facts only. Anything the model suggests stays a proposal until a person or the validator confirms it.</p></div>`;
+  const b=$('#cpBody'); b.scrollTop=b.scrollHeight;
+}
+
+/* ---------- Render + events ---------- */
+function renderNav(){
+  const a=(id,name,extra='')=>`<a href="#${id}" class="${S.route===id?'on':''}">${icon(id)}<span>${name}</span>${extra}</a>`;
+  $('#nav').innerHTML=`<div class="nav-group">${a('overview','Overview')}</div>
+   <div class="nav-group"><span class="eyebrow">Design reliability</span>${DESIGN.map(d=>a(d.id,d.name,dot(stageState(d.id).cls))).join('')}</div>
+   <div class="nav-group"><span class="eyebrow">Operate</span>${OPERATE.map(o=>a(o.id,o.name,'<span class="soon st">Preview</span>')).join('')}</div>`;
+}
+function render(){
+  renderNav();
+  $('#view').innerHTML=(V[S.route]||V.overview)();
+  renderCopilot();
+  const dec=(S.gates.G2!=='approved'?1:0)+2; $('#decCount').textContent=dec;
+  const t=$('#tgt'); if(t) t.oninput=e=>{S.target=+e.target.value; render(); const n=$('#tgt'); if(n) n.focus();};
+}
+function go(){const h=location.hash.slice(1); S.route=V[h]?h:'overview'; render(); $('#main').scrollTop=0;}
+window.addEventListener('hashchange',go);
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-node],[data-lens],[data-overlay],[data-fm],[data-fmf],[data-heat],[data-approve],[data-verify],[data-sli],[data-verify-sli],[data-slo-sli],[data-target],[data-sign],[data-inc],[data-toil],[data-note],[data-note-ok],[data-ask],[data-step-ok],[data-step-no],[data-act],[data-fmjump],[data-slijump],[data-overlayjump],#cpClose');
+  if(!t) return;
+  const d=t.dataset;
+  if(d.fmjump){S.fmSel=d.fmjump;S.heatCell=null;S.fmFilter='all';}
+  if(d.slijump){S.sliSel=d.slijump;}
+  if(d.overlayjump){S.overlay=d.overlayjump;S.lens='journey';}
+  if(d.note){S.notesDone[d.note]=true; if(t.tagName==='A'){return;} if(d.fmjump){if(S.route==='fmea') render(); else location.hash='fmea'; return;} render(); return;}
+  if(t.tagName==='A') return;
+  if(t.id==='cpClose'){S.copilot=false;$('#app').classList.add('no-ai');$('#aiToggle').setAttribute('aria-pressed','false');return;}
+  if(d.node){S.sel=d.node; if(S.route!=='topology'){location.hash='topology';return;} }
+  if(d.lens) S.lens=d.lens;
+  if(d.overlay) S.overlay=d.overlay;
+  if(d.fm) S.fmSel=d.fm;
+  if(d.fmf){S.fmFilter=d.fmf;S.heatCell=null;}
+  if(d.heat){S.heatCell=d.heat==='clear'?null:d.heat.split(',').map(Number);}
+  if(d.verify){FMS.find(f=>f.id===d.verify).status='verified';toast(d.verify+' verified. Recorded with your name and the evidence.');}
+  if(d.approve){S.gates[d.approve]='approved'; const nxt={G1:'G2',G2:'G3',G3:'G4'}[d.approve]; if(nxt&&S.gates[nxt]==='draft') S.gates[nxt]='waiting'; toast(d.approve.replace('G','Gate ')+' approved.');}
+  if(d.sli){S.sliSel=d.sli;}
+  if(d.verifySli){SL[d.verifySli].status='verified';SL[d.verifySli].base=99.94;SL[d.verifySli].series=[99.95,99.96,99.93,99.95,99.94,99.81,99.95,99.96,99.94,99.95,99.93,99.90,99.95,99.94];toast('Order durability SLI verified. Baseline imported.');}
+  if(d.sloSli){S.sloSli=d.sloSli;}
+  if(d.target){S.target=+d.target;}
+  if(d.sign){S.signed[d.sign]=true;toast('Signature recorded.');}
+  if(d.inc) S.incSel=d.inc;
+  if(d.toil) S.toilSel=d.toil;
+  if(d.noteOk) toast('Accepted. Saved as an approved change.');
+  if(d.stepOk!=null){S.steps[+d.stepOk].st='confirmed';}
+  if(d.stepNo!=null){S.steps.splice(+d.stepNo,1);toast('Step removed.');}
+  if(d.ask){ask(d.ask);return;}
+  if(d.act){const m={redraft:'The model would redraft the steps; your confirmed steps stay as they are.',addstep:'New step added at the end.',adjust:'Score editor opens here, with a required reason.',reject:'Rejected modes stay in the audit trail.','propose-sli':'Proposal added for review.',waive:'A waiver needs a reason and a named approver.','confirm-rca':'Root cause confirmed. Postmortem draft started.',dryrun:'Dry run started against the simulator.',pr:'Draft change prepared for review. Nothing is pushed until you approve.'};
+    if(d.act==='addstep'){S.steps.push({t:'New step',svc:[],st:'proposed'});}
+    if(d.act==='waive'&&d.fmid){FMS.find(f=>f.id===d.fmid).waived=true;}
+    if(d.act==='propose-sli'&&d.fmid&&!SL.SLI6){const s6={id:'SLI6',name:'Price correctness',kind:'Correctness',at:'currency Convert',boundary:false,good:'Orders whose total matches a fresh rate sample within 0.5%',valid:'All priced orders',base:null,status:'proposed',fm:[d.fmid],series:null};SLIS.push(s6);SL.SLI6=s6;FMS.find(f=>f.id===d.fmid).sli='SLI6';S.sliSel='SLI6';}
+    toast(m[d.act]||'Done.');}
+  render();
+});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-node]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
+document.addEventListener('submit',e=>{if(e.target.id==='cpForm'){e.preventDefault();const v=$('#cpIn').value.trim();if(v) ask(v);}});
+$('#aiToggle').onclick=()=>{S.copilot=!S.copilot;$('#app').classList.toggle('no-ai',!S.copilot);$('#aiToggle').setAttribute('aria-pressed',String(S.copilot));};
+function ask(q){
+  const arr=S.chat[S.route]=S.chat[S.route]||[];
+  arr.push({me:true,t:q});
+  arr.push({me:false,t:ANSWERS[q]||'In the workbench this goes to the configured model with only the verified and approved facts for this page as context. The answer cites its evidence, and any new claim it makes is stored as a proposal.'});
+  renderCopilot();
+}
+if(window.matchMedia('(max-width:1180px)').matches){S.copilot=false;document.getElementById('app').classList.add('no-ai');document.getElementById('aiToggle').setAttribute('aria-pressed','false');}
+go();
+</script>

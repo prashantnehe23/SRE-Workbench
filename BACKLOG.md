@@ -7,6 +7,7 @@ Version 1, 28 November 2026. Companion to `DESIGN.md`. AI-assisted draft; review
 - **Goal:** a local workbench that takes one journey from description to an agreed SLO, error budget and dashboard, proven end to end on the OpenTelemetry demo's checkout-and-payment journey.
 - **Shape:** 13 epics, 65 stories: 55 **Must** (the end-to-end slice), 7 **Should**, 3 **Stretch**. Fifty-five Must stories in one day is only feasible with the four tracks running in parallel; if time runs short, cut Stretch, then Should, and never the tests behind the global rules.
 - **Confirmed decisions:** Rust binary + TypeScript UI; Relate by Neo4j embedded graph (spike, with SQLite + petgraph fallback); SQLite for operational data; OpenAI and Mistral first; SLIs as good/valid ratios; 30-day rolling SLO window; staged pipeline with approval gates.
+- **Added after the demo plan:** E13 (11 UI redesign stories, from `docs/ux/workbench-redesign.html`) and post-demo items X9 to X11. They are outside the 65-story count and start only after S12.1.
 - **How to use this file:** build E0 first, in order. After S0.2 and S0.5 are merged, the four tracks in "Build order" can run in parallel. Every story must satisfy the global rules and the Definition of Done as well as its own acceptance criteria.
 
 ## Instructions for builder models
@@ -64,6 +65,7 @@ Stories cite these by number. They apply everywhere whether cited or not.
 | C: measurement | E8, E9 | S0.2, S0.4 |
 | D: UI | S0.6, then the UI stories in each epic | S0.5 |
 | Integration | E10, E11, E12 | Tracks A to C |
+| UX redesign (after the demo) | E13 | S12.1 |
 
 ---
 
@@ -475,6 +477,96 @@ As a consultant I want to move a project between machines so that work can be ha
 As an architect I want to know how to move to a shared Neo4j so that the path beyond a single user is clear.
 - `docs/neo4j-path.md` describes exporting the graph to a Neo4j server or Aura using the same Cypher, with a tested export script if Relate is the active store.
 
+## E13 Guided workbench experience (UI redesign)
+
+Source: the interactive prototype in `docs/ux/workbench-redesign.html` (example data only). This epic turns the existing per-stage screens into one guided flow built around a shared service map. It is **not** part of the 65-story demo count and is not in the demo build order: start it after S12.1 passes, so the redesign cannot destabilise the end-to-end slice. The global rules, the Definition of Done and "Any UI story needs S0.5, S0.6 and its epic's API stories" apply as for every other epic.
+
+Ground rules for every E13 story:
+- The nine pipeline stages and their per-stage approvals (S2.2) do not change. The UI groups them into six steps (Journey; Ingest; Topology = topology, code, service view; Failure modes = FMEA; SLIs = SLI, baseline; SLOs = SLO) and four gates. A gate approves each stage in its group as a separate approval record by the named person (R4).
+- Every figure on screen comes from the API. The UI does no SLO, budget, burn-rate, criticality or risk-level arithmetic (R13, R3). Where a story needs a figure the API does not serve yet, the story extends `api/openapi.yaml` and both sides, and records it in `CHANGELOG.md`.
+- Routes stay path-based (`router.ts`); new views get new paths, not hash routes.
+- The prototype's Operate screens (incidents, toil, alerts) are **not** in this epic. They are post-demo items X9 to X11.
+
+**S13.1 App shell and grouped navigation** — Must
+As an SRE I want one consistent frame for every screen so that I always know which journey I am in and where I am in the flow.
+- A top bar shows the project, the journey name and a count of pending decisions (from S13.3's endpoint); a left menu has Overview, a "Design reliability" group with the six steps, and Dashboard and Settings.
+- Each step in the menu shows its state (not started, draft, needs approval, approved, failed) derived from the stage statuses of its group; a component test covers every combination of stage statuses in one group.
+- At widths of 760 px or less the menu becomes a horizontal strip and the page body never scrolls sideways (test at 375 px).
+- Light and dark themes come from design tokens only; no component sets a literal colour (a lint or test fails on a hex value outside the token file).
+- Keyboard: every menu item and control is reachable with Tab and has a visible focus state.
+
+**S13.2 Step strip and gate card** — Must
+As an approver I want to see what blocks a gate and approve it in one place so that sign-off is not hidden at the bottom of long screens (R4).
+- Each design step shows a strip of the six steps with state and gate number; clicking a step opens it.
+- A gate card at the foot of a step lists its blockers from the API (for example "2 failure modes are still proposed") and disables Approve while any blocker remains; a test seeds one blocker and asserts the button is disabled with that reason shown.
+- Approving asks for name and optional comment once, then writes one approval per stage in the group; a test checks the records.
+- A gate cannot be approved before the previous gate; the server rejects it (existing S2.2 rule) and the UI shows the server's message.
+
+**S13.3 Journey overview** — Must
+As an SRE I want a start page that tells me what needs me so that I do not have to open every stage to find out.
+- Shows: services on the journey (critical-path count), critical and high failure modes, SLI coverage (covered, proposed, uncovered, waived), SLOs agreed; all from one new API operation that reads only `verified` or `approved` facts plus counts of `proposed` ones (R4).
+- "Needs your decision" lists gates awaiting approval, proposed facts awaiting review and uncovered critical or high failure modes, each linking to the place it is resolved; a test checks the list against the fixture after the FMEA stage.
+- A small read-only service map with the failure-mode overlay (S13.4); clicking a service opens Topology with it selected.
+- Recent activity lists the last ten approvals and stage runs; it uses the audit log when S11.7 exists and approvals and runs otherwise.
+
+**S13.4 Shared service map** — Must
+As any user I want one map that every step adds to so that I keep a single picture of the system from topology to SLOs.
+- One component, used by Overview, Topology, Failure modes, SLIs and Dashboard, built on the existing Cytoscape view (`ui/src/topology`).
+- Lenses: "This journey" (service view) and "Everything seen". Overlays: criticality, p95 latency, error rate, failure modes (badge with count of critical and high modes), SLI measurement points. Each overlay's values come from the API; a test per overlay checks node styling against fixture values.
+- Synchronous edges solid, asynchronous dashed, edges with a source conflict (R5) in the warning colour; a legend names every encoding in use.
+- Nodes are focusable and selectable with the keyboard; selection is reflected in the URL so a link reopens the same selection.
+- Keeps the existing performance budget in `topology/performance.test.ts`.
+
+**S13.5 Service inspector** — Must
+As a developer I want to see why a service matters and what the evidence is so that I can trust or challenge its label.
+- Selecting a service shows: kind and language, p95, error rate, request rate, criticality label and "criticality score" (named as in R20) with each input factor from S5.2 drawn as a bar, calls in and out with protocol and sync or async, timeouts, retries and fallbacks from E4, and evidence chips by source (trace, code, manifest, human).
+- A conflict shows both facts, the winner by R5, and a link to conflict review when S11.4 exists.
+- Overriding the label needs a reason and goes through the existing S5.3 path.
+- Links to the service's failure modes open Failure modes filtered to that service.
+
+**S13.6 Ingest status and source reconciliation** — Should
+As an SRE I want to see what each data source contributed so that I know what the analysis is built on.
+- Cards for traces (spans, window, services seen, duplicates skipped, live OTLP endpoint on 127.0.0.1), repository (commit, clean or dirty, services mapped, languages parsed, partial and unsupported) and manifests (proto services, declared calls).
+- Secret locations are shown as a count and file paths only; no value is ever sent to the browser (R12); a test asserts the response contains no secret value from the fixture.
+- A table lists each service with what traces, code and manifests say, and the result: agreed, conflict (with winner, R5), declared but never seen, or off this journey.
+
+**S13.7 Failure-mode risk matrix and detail** — Must
+As an SRE I want to find the failure modes that matter fastest so that critical and high modes get attention first.
+- Default filter shows critical and high modes only; a toggle shows all. The risk level of each mode is served by the API from one rule kept in Rust (proposed: critical when severity ≥ 9; high when severity is 7 or 8 or RPN ≥ 200); the UI does not classify (R3). The rule is recorded in `DESIGN.md` before the story starts.
+- A severity × occurrence matrix in five bands each way shows counts; clicking a cell filters the list, clicking again clears it.
+- Detail shows effect, cause, S, O, D and RPN, the rationale with its trust state, the cited code lines from the evidence reference, and recommended actions.
+- Actions: Verify (through the validator, R2), Adjust scores (reason required), Reject; each writes an approval or edit record. A test covers each action against the fixture.
+- Services that were not analysed are listed with the reason (no code found, unsupported language).
+
+**S13.8 Failure mode to SLI traceability** — Must
+As an approver I want to see that every critical and high failure mode is measured or knowingly waived so that no serious risk goes unwatched.
+- A table lists critical and high modes with the SLI that covers each and a state: covered, proposed, uncovered, waived.
+- An uncovered mode offers "Propose SLI" (runs the S7.2 proposal for that mode; the result is `proposed`, R2) and "Waive" (reason and named approver required, stored and audited).
+- SLI detail shows kind, user boundary or component (R9), measurement point, good and valid event definitions, window (30 days, R7), covered modes, and a 14-day trend drawn from 1-minute good and valid counts served by the API (R6); simulated data carries the synthetic label (R8).
+- Gate 3's blockers include every uncovered mode and every proposed SLI; a test checks this.
+
+**S13.9 SLO option explorer** — Must
+As a product owner I want to see what a target would have meant against the baseline so that I can choose one with confidence.
+- Shows the cautious, balanced and ambitious options from S9.2, each with target, allowed bad minutes per 30 days and the share of budget the baseline would have used, or "baseline misses it".
+- A fine-tune control lets the user try any target between 98% and 99.99%; each value is evaluated by an API call backed by `core`, debounced, and the UI never computes the figures (R13). A test compares the shown figures with `core` output for three targets.
+- The baseline trend is drawn with the chosen target as a line.
+- The burn-rate alerts this SLO would create are listed from S9.5; the error budget policy draft from S9.4 is shown with its trust state.
+- The sign-off list from S9.3 shows each required approver and their state.
+
+**S13.10 Trust and evidence visual language** — Must
+As any user I want model output to look different from verified fact so that I never mistake a suggestion for a finding (R2).
+- One shared component shows trust state (proposed, verified, approved, rejected) and one shows evidence by source; both are used on every screen that shows a fact.
+- `proposed` content has a distinct outline and label in both themes; a test renders each fact type in each state and asserts the label is present.
+- Values computed by the workbench (criticality score, SLO figures) are labelled as computed and never carry the model's styling.
+
+**S13.11 Context copilot** — Should
+As an SRE I want to ask questions about the screen I am on so that I understand findings without leaving the flow.
+- A side panel, closed by default on narrow screens, shows notes for the current step and a question box with suggested questions.
+- The prompt context is the current step's `verified` and `approved` facts only (R4), within the R10 budget, sent as delimited data (R11); no secret is included (R12); every call is metered (R14).
+- Answers cite evidence references; any new claim in an answer is stored as a `proposed` fact or shown as unsaved text, never as verified (R2).
+- Tests use the replay provider only; a test asserts the prompt for each step contains no fact with status `proposed` or `rejected`.
+- Needs a new API operation; the contract change is recorded in `CHANGELOG.md`.
+
 ---
 
 ## Post-demo backlog (not part of the demo build)
@@ -491,6 +583,9 @@ These items are needed before the workbench can analyse code other than the demo
 | X6 | Evaluation on real models and real repositories | All recorded model responses are authored, so enrichment quality and the 90% evidence-coverage target are unmeasured on real output. | An evaluation set beyond the demo, captured recordings, which metrics, the pass bar, how results are kept honest when models change. |
 | X7 | Richer editing in the component view | S4.4 edits a rule's wording and kind only. Timeouts and retries are shown but not editable, rules cannot be added, and the evidence link shows lines but is not a source viewer. | What a human fact may change on a call edge, how an added rule is evidenced and validated (R2), a source viewer with a repository URL or local viewer. |
 | X8 | Visibility of what the gates turn away | Enrichment findings rejected by the gates (wrong component, outside the shown code, duplicate, over the cap) exist only in an in-memory report. | Whether rejections are stored as facts, audit entries or a report, and how a reviewer sees them next to unverified rules. |
+| X9 | Incidents and root cause | After SLOs are agreed, incidents should arrive linked to the journey, the SLO they burned and the closest failure mode, with ranked root-cause hypotheses (prototype: Incidents & RCA). | Where incidents come from (paging tool, tickets, manual), how deploys and changes are ingested, how a hypothesis is evidenced and confirmed (R2), how a confirmed cause updates FMEA scores, what may be sent to a model. |
+| X10 | Toil detection and automation | Repeated manual work in tickets, runbooks and incident timelines should be found and turned into reviewed automation (prototype: Toil & automation). | Which sources are read and how secrets in them are kept out (R12), how fit and risk are scored without calling it machine learning (R20), what an automation may touch, guardrails, dry runs, who approves a run, audit. |
+| X11 | Alerts and instrumentation | Alerts should come from SLO burn rates, noisy legacy alerts should be flagged, and telemetry gaps blocking an SLI should become tasks with suggested code (prototype: Alerts & instrumentation). | How existing alert rules are imported, how noise is measured, how a suggested code change is reviewed and delivered (patch, branch, pull request) without the workbench pushing anything itself. |
 
 Related entries already under "Deferred" below (languages beyond Go and JavaScript, production hardening) are the same work seen from the scope side; X3 and X4 are where that work is designed.
 
@@ -503,22 +598,22 @@ Authentication and roles; Anthropic, Gemini, Bedrock and Azure adapters; local m
 | Rule | Enforced or tested in |
 |---|---|
 | R1 | S0.2, S3.6, S4.1 |
-| R2 | S2.9, S4.3, S6.2, S11.6 |
-| R3 | S3.1, S4.2, S5.2, S6.2, S9.2 |
-| R4 | S1.2, S2.2, S5.3, S6.3, S7.4, S9.3 |
-| R5 | S3.5, S11.4, S11.6 |
-| R6 | S7.2, S8.4 |
+| R2 | S2.9, S4.3, S6.2, S11.6, S13.7, S13.10, S13.11 |
+| R3 | S3.1, S4.2, S5.2, S6.2, S9.2, S13.7 |
+| R4 | S1.2, S2.2, S5.3, S6.3, S7.4, S9.3, S13.2, S13.3 |
+| R5 | S3.5, S11.4, S11.6, S13.4, S13.6 |
+| R6 | S7.2, S8.4, S13.8 |
 | R7 | S9.1, S9.3 |
-| R8 | S8.5, S9.2, S9.5 |
+| R8 | S8.5, S9.2, S9.5, S13.8 |
 | R9 | S7.2 |
 | R10 | S2.7, S2.8, S11.6 |
 | R11 | S2.5, S2.8, S11.5 |
-| R12 | S0.8, S2.8, S4.1, S10.4 |
-| R13 | S0.1, S9.1, S10.2 |
+| R12 | S0.8, S2.8, S4.1, S10.4, S13.6, S13.11 |
+| R13 | S0.1, S9.1, S10.2, S13.9 |
 | R14 | S2.6, S11.1 |
 | R15 | S9.5 |
 | R16 | S8.3 |
 | R17 | S0.4, S0.6 |
 | R18 | S0.3, S2.1 |
 | R19 | S0.5, S3.3, S8.1 |
-| R20 | S5.2 |
+| R20 | S5.2, S13.5 |

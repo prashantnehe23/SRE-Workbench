@@ -71,3 +71,14 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S12.2 | Packaging and runbook | Must | Integration | todo | |
 | S12.3 | Project export and import | Should | Integration | todo | |
 | S12.4 | Neo4j connectivity note | Stretch | Integration | todo | |
+| S13.1 | App shell and grouped navigation | Must | UX redesign | todo | Starts after S12.1. |
+| S13.2 | Step strip and gate card | Must | UX redesign | todo | Starts after S12.1. |
+| S13.3 | Journey overview | Must | UX redesign | todo | Starts after S12.1. |
+| S13.4 | Shared service map | Must | UX redesign | todo | Starts after S12.1. |
+| S13.5 | Service inspector | Must | UX redesign | todo | Starts after S12.1. |
+| S13.6 | Ingest status and source reconciliation | Should | UX redesign | todo | Starts after S12.1. |
+| S13.7 | Failure-mode risk matrix and detail | Must | UX redesign | todo | Starts after S12.1. |
+| S13.8 | Failure mode to SLI traceability | Must | UX redesign | todo | Starts after S12.1. |
+| S13.9 | SLO option explorer | Must | UX redesign | todo | Starts after S12.1. |
+| S13.10 | Trust and evidence visual language | Must | UX redesign | todo | Starts after S12.1. |
+| S13.11 | Context copilot | Should | UX redesign | todo | Starts after S12.1. |
