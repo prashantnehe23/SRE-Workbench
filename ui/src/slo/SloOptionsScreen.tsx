@@ -256,7 +256,6 @@ function Options({
           period before committing to any of them.
         </p>
       )}
-      {agreement && <Agreed v={agreement} />}
       <div className="slo-options">
         {value.options.map((o) => (
           <Card
@@ -364,6 +363,7 @@ export function SloOptionsScreen({
           </select>
         </label>
       )}
+      {chosen && agreement && <Agreed v={agreement} />}
       {chosen && options.state === "loading" && <p>Working out the options…</p>}
       {chosen && options.state === "error" && (
         <>

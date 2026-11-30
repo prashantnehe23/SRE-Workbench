@@ -429,3 +429,99 @@ async fn the_policy_endpoint_is_still_s9_4s_to_build() {
         "{v}"
     );
 }
+
+#[tokio::test]
+async fn a_name_that_is_nothing_once_cleaned_is_not_a_named_approver() {
+    let w = world(Status::Approved).await;
+    let nameless = [
+        "\u{200B}",                           // a zero-width space
+        "\u{200B}\u{200D}\u{FEFF}",           // only invisible characters
+        "\u{0007}\u{0000}",                   // control characters
+        "sk-proj-FAKEFAKEFAKEFAKE1234567890", // a secret: redacted to nothing a person is called
+        "  \u{200B} sk-proj-FAKEFAKEFAKEFAKE1234567890 ",
+    ];
+    for n in nameless {
+        let (s, v) = w
+            .create(
+                json!({"sli_id": SLI, "target": 0.99, "approvals": [{"name": n, "role": "sre"}]}),
+            )
+            .await;
+        assert_eq!(
+            (s, v["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("approver_required")),
+            "{n:?}: {v}"
+        );
+    }
+    let (_, list) = call(&w.app, "GET", &w.slos(), None).await;
+    assert_eq!(list["slos"].as_array().unwrap().len(), 0);
+    // A real name next to a secret is fine: the secret goes, the person stays.
+    let (s, v) = w
+        .create(json!({"sli_id": SLI, "target": 0.99, "approvals": [{"name": "Lee sk-proj-FAKEFAKEFAKEFAKE1234567890", "role": "sre"}]}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert!(
+        v["approvals"][0]["name"]
+            .as_str()
+            .unwrap()
+            .starts_with("Lee")
+    );
+}
+
+#[tokio::test]
+async fn a_role_must_be_written_exactly_as_the_contract_says() {
+    let w = world(Status::Approved).await;
+    for role in ["SRE", "Sre", "Business", "dev", ""] {
+        let (s, v) = w
+            .create(json!({"sli_id": SLI, "target": 0.99, "approvals": [{"name": "Alex", "role": role}]}))
+            .await;
+        assert_eq!(
+            (s, v["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_request")),
+            "{role}: {v}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_rejected_sli_and_something_that_is_not_an_sli_cannot_be_agreed() {
+    let rejected = world(Status::Rejected).await;
+    let (s, v) = rejected.create(body()).await;
+    assert_eq!(
+        (s, v["code"].as_str()),
+        (StatusCode::CONFLICT, Some("sli_not_approved")),
+        "{v}"
+    );
+    // An id that names another kind of fact, even an approved one, is not an SLI.
+    let w = world(Status::Approved).await;
+    let journey = sre_core::Journey {
+        id: Id::new("journey:buy").unwrap(),
+        name: "Buy".into(),
+        kind: sre_core::JourneyKind::RequestResponse,
+        description: "d".into(),
+        business_impact: "b".into(),
+        entry_point: "e".into(),
+        envelope: {
+            let mut e = FactEnvelope::new(
+                Source::Human,
+                Confidence::new(1.0).unwrap(),
+                EvidenceRef::new("form").unwrap(),
+                Stage::Journey,
+                Timestamp(1),
+            );
+            e.status = Status::Approved;
+            e
+        },
+    };
+    w.ws.project_graph(&w.project)
+        .unwrap()
+        .upsert_node(&NodeRecord::new(NodeKind::Journey, &journey.id, &journey).unwrap())
+        .unwrap();
+    let (s, v) = w
+        .create(json!({"sli_id": "journey:buy", "target": 0.99, "approvals": [{"name": "A", "role": "sre"}]}))
+        .await;
+    assert_eq!(
+        (s, v["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("not_found")),
+        "{v}"
+    );
+}

@@ -434,4 +434,23 @@ describe("Agreeing a target", () => {
     );
     expect((await screen.findAllByRole("radio")).length).toBe(3);
   });
+
+  it("still shows an agreement that was made when the options can no longer be worked out", async () => {
+    api(
+      () => ({
+        status: 409,
+        body: {
+          ...errorExample(),
+          code: "conflict",
+          message:
+            "this SLI has no finished baseline yet; run a baseline first",
+        },
+      }),
+      { agreements: [agreed()] },
+    );
+    render(<App />);
+    const panel = await screen.findByRole("region", { name: "Agreed SLO" });
+    expect(within(panel).getByText("99%")).toBeTruthy();
+    expect(within(panel).getByText("Alex Rivera")).toBeTruthy();
+  });
 });

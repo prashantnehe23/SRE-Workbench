@@ -144,6 +144,27 @@ fn clean(r: &Redactor, text: &str, max: usize) -> String {
     r.redact(text.trim()).trim().chars().take(max).collect()
 }
 
+/// Whether a (cleaned) name names anyone: it must hold something a person could be called once the
+/// redaction markers and every blank or invisible character are taken out. A name that was only a
+/// secret, only spaces, or only zero-width characters is no name.
+fn is_named(name: &str) -> bool {
+    let mut rest = name;
+    let mut kept = String::new();
+    while let Some(start) = rest.find("[REDACTED") {
+        kept.push_str(&rest[..start]);
+        rest = match rest[start..].find(']') {
+            Some(end) => &rest[start + end + 1..],
+            None => "",
+        };
+    }
+    kept.push_str(rest);
+    kept.chars().any(|c| {
+        !(c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
+    })
+}
+
 /// The SLO id for an SLI: `sli:a.b` is agreed as `slo:a.b`, so the same SLI always maps to the
 /// same SLO (R18).
 pub fn slo_id_for(sli: &Id) -> Result<Id, SloError> {
@@ -191,7 +212,7 @@ pub fn agree(
     let mut approvers: Vec<Approver> = Vec::new();
     for a in &new.approvers {
         let name = clean(redactor, &a.name, MAX_NAME);
-        if name.is_empty() {
+        if !is_named(&name) {
             return Err(SloError::ApproverRequired);
         }
         let one = Approver { name, role: a.role };
@@ -279,22 +300,26 @@ pub fn agree(
     graph
         .upsert_node(&NodeRecord::new(NodeKind::Slo, &slo_id, &slo).map_err(store)?)
         .map_err(store)?;
-    graph
-        .upsert_edge(
-            &EdgeRecord::new(
-                EdgeKind::Targets,
-                &slo_id,
-                new.sli_id,
-                &Targets {
-                    from: slo_id.clone(),
-                    to: new.sli_id.clone(),
-                    envelope,
-                },
-            )
-            .map_err(store)?,
-        )
-        .map_err(store)?;
-    tx.commit().map_err(store)?;
+    let edge = EdgeRecord::new(
+        EdgeKind::Targets,
+        &slo_id,
+        new.sli_id,
+        &Targets {
+            from: slo_id.clone(),
+            to: new.sli_id.clone(),
+            envelope,
+        },
+    )
+    .map_err(store)?;
+    let written = graph.upsert_edge(&edge).map_err(store);
+    // If the edge or the commit fails, do not leave an approved SLO in the graph that has no
+    // approvers in the store: reject what was written (best effort) and report the failure.
+    let committed = written.and_then(|()| tx.commit().map_err(store));
+    if let Err(e) = committed {
+        let _ = graph.set_status(&graph::FactKey::Node(slo_id.clone()), Status::Rejected);
+        let _ = graph.set_status(&graph::FactKey::Edge(edge.key()), Status::Rejected);
+        return Err(e);
+    }
     drop(conn);
     get(engine, new.project_id, &slo_id)?
         .ok_or_else(|| SloError::Store("it was not found after being recorded".into()))
