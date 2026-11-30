@@ -187,6 +187,7 @@ export function SloStatusPanel({
     <section aria-label="SLO status">
       <h3>SLO status</h3>
       <ComputedNote>by the workbench from the stored 1-minute event counts, not by a model.</ComputedNote>
+      <div className="table-wrap" tabIndex={0}>
       <table>
         <thead>
           <tr>
@@ -230,6 +231,7 @@ export function SloStatusPanel({
           })}
         </tbody>
       </table>
+</div>
     </section>
   );
 }

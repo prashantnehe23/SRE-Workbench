@@ -37,6 +37,7 @@ function Report({ sim, sliName }: { sim: Simulation; sliName: string }) {
         Percentiles are shown to help read the numbers; they are display only.
         The SLI is the share of good events, not a percentile.
       </p>
+      <div className="table-wrap" tabIndex={0}>
       <table aria-label="Latency percentiles">
         <thead>
           <tr>
@@ -53,6 +54,7 @@ function Report({ sim, sliName }: { sim: Simulation; sliName: string }) {
           </tr>
         </tbody>
       </table>
+</div>
       {b.threshold_explorer.length > 0 && (
         <>
           <h4>
@@ -62,6 +64,7 @@ function Report({ sim, sliName }: { sim: Simulation; sliName: string }) {
             The same run, scored against other thresholds, to see where a
             threshold would sit.
           </p>
+          <div className="table-wrap" tabIndex={0}>
           <table aria-label="Threshold explorer">
             <thead>
               <tr>
@@ -81,6 +84,7 @@ function Report({ sim, sliName }: { sim: Simulation; sliName: string }) {
               ))}
             </tbody>
           </table>
+</div>
         </>
       )}
       {b.observed && (

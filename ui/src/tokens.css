@@ -1,0 +1,142 @@
+/* S13.1: every colour of the workbench, as tokens, for the light theme and again for dark (chosen by
+   the system unless the page sets data-theme="light", or forced with data-theme="dark"). No other
+   file sets a literal colour; shell/theme.test.ts checks it. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #14171c;
+  --text-2: #3b4552;
+  --muted: #5a6472;
+  --line: #e3e6eb;
+  --line-strong: #a9b2bf;
+  --accent: #1d4ed8;
+  --accent-hover: #1e3a8a;
+  --accent-soft: #e8eeff;
+  --warn-bg: #fff3dc;
+  --warn-fg: #7a4300;
+  --warn-line: #f0c98a;
+  --bad-bg: #fdecea;
+  --bad-fg: #8f1d14;
+  --trouble: #b42318;
+  --done: #0f7b4b;
+  --done-bg: #e4f5ec;
+  --done-fg: #0b5c38;
+  /* S13.10 trust language: model suggestions (proposed) and evidence sources. */
+  --ai: #5845c4;
+  --ai-soft: #ece8fb;
+  --ev-trace: #0d6c79;
+  --ev-code: #5845c4;
+  --ev-manifest: #857518;
+  --ev-doc: #77878f;
+  --ev-human: #287548;
+  --ev-llm: #a3369a;
+  --on-accent: #ffffff;
+  --accent-line: #c9d6fb;
+  --surface-2: #eef1f4;
+  --badge-bg: #be3730;
+  --badge-fg: #ffffff;
+  --map-node: #3b82c4;
+  --map-node-line: #1c4f80;
+  --map-manifest: #b7a46a;
+  --map-manifest-line: #7a6a2f;
+  --map-edge: #7c8794;
+  --map-critical: #c2410c;
+  --map-measured: #d9822b;
+  --map-measured-line: #8a4b0c;
+  --map-selected: #0b5cad;
+  color-scheme: light;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+/* Dark theme: the same tokens, redefined. Chosen by the system unless the page asks for light. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1519;
+    --surface: #152027;
+    --fg: #e2eaee;
+    --text-2: #c3cfd5;
+    --muted: #a5b3bb;
+    --line: #283741;
+    --line-strong: #3a4c57;
+    --accent: #6aa1ff;
+    --accent-hover: #a9c7ff;
+    --accent-soft: #172a4a;
+    --warn-bg: #382816;
+    --warn-fg: #efa055;
+    --warn-line: #6b4a22;
+    --bad-bg: #3b1d1b;
+    --bad-fg: #f0736b;
+    --trouble: #f0736b;
+    --done: #5dc388;
+    --done-bg: #16301f;
+    --done-fg: #5dc388;
+    --ai: #a796f3;
+    --ai-soft: #251f48;
+    --ev-trace: #4db6c2;
+    --ev-code: #a796f3;
+    --ev-manifest: #d8c55b;
+    --ev-doc: #71828c;
+    --ev-human: #5dc388;
+    --ev-llm: #e68bdc;
+    --on-accent: #06191c;
+    --accent-line: #2d4a7a;
+    --surface-2: #1c2931;
+    --badge-bg: #f0736b;
+    --badge-fg: #1a0a09;
+    --map-node: #4a90d0;
+    --map-node-line: #8bb8e6;
+    --map-manifest: #b7a46a;
+    --map-manifest-line: #d8c55b;
+    --map-edge: #8a97a4;
+    --map-critical: #e0703a;
+    --map-measured: #e8954a;
+    --map-measured-line: #f2c08a;
+    --map-selected: #6aa1ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1519;
+  --surface: #152027;
+  --fg: #e2eaee;
+  --text-2: #c3cfd5;
+  --muted: #a5b3bb;
+  --line: #283741;
+  --line-strong: #3a4c57;
+  --accent: #6aa1ff;
+  --accent-hover: #a9c7ff;
+  --accent-soft: #172a4a;
+  --warn-bg: #382816;
+  --warn-fg: #efa055;
+  --warn-line: #6b4a22;
+  --bad-bg: #3b1d1b;
+  --bad-fg: #f0736b;
+  --trouble: #f0736b;
+  --done: #5dc388;
+  --done-bg: #16301f;
+  --done-fg: #5dc388;
+  --ai: #a796f3;
+  --ai-soft: #251f48;
+  --ev-trace: #4db6c2;
+  --ev-code: #a796f3;
+  --ev-manifest: #d8c55b;
+  --ev-doc: #71828c;
+  --ev-human: #5dc388;
+  --ev-llm: #e68bdc;
+  --on-accent: #06191c;
+  --accent-line: #2d4a7a;
+  --surface-2: #1c2931;
+  --badge-bg: #f0736b;
+  --badge-fg: #1a0a09;
+  --map-node: #4a90d0;
+  --map-node-line: #8bb8e6;
+  --map-manifest: #b7a46a;
+  --map-manifest-line: #d8c55b;
+  --map-edge: #8a97a4;
+  --map-critical: #e0703a;
+  --map-measured: #e8954a;
+  --map-measured-line: #f2c08a;
+  --map-selected: #6aa1ff;
+  color-scheme: dark;
+}

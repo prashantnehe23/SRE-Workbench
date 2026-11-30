@@ -72,6 +72,8 @@ export function twoProjectsApi(stageStatuses?: Record<string, string[]>): MockAp
   ];
   return mockApi((url) => {
     if (url.pathname === "/api/projects") return { status: 200, body: projects };
+    // The top bar names the journey in focus (S13.1).
+    if (/^\/api\/projects\/[^/]+\/journey$/.test(url.pathname)) return { status: 200, body: example("getJourney") };
     const match = url.pathname.match(/^\/api\/projects\/([^/]+)\/stages$/);
     if (match) {
       const list = example("listStages") as { stages: Json[] };

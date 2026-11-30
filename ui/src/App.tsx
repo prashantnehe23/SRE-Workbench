@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createApiClient } from "./api/client";
-import type { Project, StageState } from "./api/types";
+import type { Project, Stage, StageState } from "./api/types";
 import { type Load, asApiError, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
 import {
@@ -10,6 +10,9 @@ import {
   STAGE_PURPOSE,
   STATUS_LABELS,
 } from "./stages";
+import { WorkbenchNav } from "./shell/Nav";
+import { TopBar } from "./shell/TopBar";
+import { STEPS, stepOf } from "./shell/steps";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
@@ -21,27 +24,6 @@ import { JourneyView } from "./journey/JourneyView";
 import { ComponentsView } from "./components/ComponentsView";
 import { TopologyView } from "./topology/TopologyView";
 
-/** Always rendered (R8). `undefined` means the UI does not know, which it must not present as
- *  "no synthetic data". */
-function SyntheticIndicator({ active }: { active: boolean | undefined }) {
-  const text =
-    active === undefined
-      ? "Synthetic data: unknown"
-      : active
-        ? "Synthetic data"
-        : "No synthetic data";
-  return (
-    <div
-      data-testid="synthetic-indicator"
-      data-active={active === undefined ? "unknown" : String(active)}
-      className={active ? "synthetic synthetic-on" : "synthetic"}
-      role="status"
-      title="Numbers from simulation are synthetic and are labelled as such everywhere."
-    >
-      {text}
-    </div>
-  );
-}
 
 /** Start a project: the name is all it needs. */
 function NewProject({
@@ -103,7 +85,7 @@ function StatusIcon({ status }: { status: string | undefined }) {
         <path
           d="M7 12.5l3.2 3.2L17 8.8"
           fill="none"
-          stroke="#fff"
+          stroke="var(--on-accent)"
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -140,7 +122,7 @@ function StatusIcon({ status }: { status: string | undefined }) {
         <circle cx="12" cy="12" r="11" fill="var(--trouble)" />
         <path
           d="M8 8l8 8M16 8l-8 8"
-          stroke="#fff"
+          stroke="var(--on-accent)"
           strokeWidth="2.2"
           strokeLinecap="round"
         />
@@ -162,108 +144,6 @@ function StatusIcon({ status }: { status: string | undefined }) {
         strokeWidth="2"
       />
     </svg>
-  );
-}
-
-function StageNav({
-  route,
-  stages,
-  navigate,
-}: {
-  route: Route;
-  stages: Load<StageState[]>;
-  navigate: (r: Route) => void;
-}) {
-  const byStage = new Map(
-    stages.state === "ready" ? stages.value.map((s) => [s.stage, s]) : [],
-  );
-  const projectId = route.projectId;
-  const approved = STAGE_ORDER.filter(
-    (s) => byStage.get(s)?.status === "approved",
-  ).length;
-  const groupOf = new Map(
-    STAGE_GROUPS.flatMap((g) => g.stages.map((s) => [s, g] as const)),
-  );
-  return (
-    <nav aria-label="Stages" className="stage-nav">
-      {stages.state === "ready" && (
-        <div className="progress">
-          <div className="eyebrow">Your progress</div>
-          <div className="progress-count">
-            {approved} of {STAGE_ORDER.length} stages approved
-          </div>
-          <div
-            role="progressbar"
-            aria-label="Stages approved"
-            aria-valuemin={0}
-            aria-valuemax={STAGE_ORDER.length}
-            aria-valuenow={approved}
-            className="bar"
-          >
-            <div
-              style={{ width: `${(approved / STAGE_ORDER.length) * 100}%` }}
-            />
-          </div>
-        </div>
-      )}
-      <ol>
-        {STAGE_ORDER.map((stage) => {
-          const status = byStage.get(stage)?.status;
-          const label = !projectId
-            ? "No project"
-            : status
-              ? STATUS_LABELS[status]
-              : stages.state === "loading"
-                ? "Loading"
-                : "Status unavailable";
-          const group = groupOf.get(stage);
-          const heading =
-            group && group.stages[0] === stage ? (
-              <div className="stage-group" aria-hidden="true">
-                {group.label}
-              </div>
-            ) : null;
-          const body = (
-            <>
-              <StatusIcon status={status} />
-              <span className="stage-text">
-                <span className="stage-name">{STAGE_LABELS[stage]}</span>
-                <span
-                  className="stage-status"
-                  data-status={status ?? "unknown"}
-                >
-                  {label}
-                </span>
-              </span>
-            </>
-          );
-          // Without a project there is nowhere to go, so the stage is shown but is not a link.
-          if (!projectId) {
-            return (
-              <li key={stage}>
-                {heading}
-                <div className="stage-row">{body}</div>
-              </li>
-            );
-          }
-          return (
-            <li key={stage}>
-              {heading}
-              <a
-                href={routePath({ projectId, stage })}
-                aria-current={route.stage === stage ? "page" : undefined}
-                onClick={(event) => {
-                  event.preventDefault();
-                  navigate({ projectId, stage });
-                }}
-              >
-                {body}
-              </a>
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
   );
 }
 
@@ -292,6 +172,7 @@ function Overview({
     stages.state === "ready" ? stages.value.map((s) => [s.stage, s]) : [],
   );
   const next = STAGE_ORDER.find((s) => byStage.get(s)?.status !== "approved");
+  const approved = STAGE_ORDER.filter((s) => byStage.get(s)?.status === "approved").length;
   const nextStatus = next ? byStage.get(next)?.status : undefined;
   return (
     <>
@@ -300,6 +181,24 @@ function Overview({
         Nine stages take one journey from a description to an agreed target.
         Each stage waits for your approval before the next one builds on it.
       </p>
+      {stages.state === "ready" && (
+        <div className="progress">
+          <div className="eyebrow">Your progress</div>
+          <div className="progress-count">
+            {approved} of {STAGE_ORDER.length} stages approved
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Stages approved"
+            aria-valuemin={0}
+            aria-valuemax={STAGE_ORDER.length}
+            aria-valuenow={approved}
+            className="bar"
+          >
+            <div style={{ width: `${(approved / STAGE_ORDER.length) * 100}%` }} />
+          </div>
+        </div>
+      )}
       {stages.state === "ready" && (
         <section className="card next" aria-label="Next step">
           {next ? (
@@ -416,77 +315,33 @@ export default function App() {
           : null;
 
   return (
-    <div className="shell">
-      <header className="top">
-        <h1>
-          <a
-            href={routePath({ projectId: route.projectId, stage: null })}
-            onClick={(event) => {
-              event.preventDefault();
-              navigate({ projectId: route.projectId, stage: null });
+    <div className="app">
+      <TopBar
+        api={api}
+        route={route}
+        navigate={navigate}
+        projects={list}
+        selected={selected}
+        stages={stages}
+        newProject={
+          <NewProject
+            api={api}
+            onCreated={(id) => {
+              setProjectsVersion((v) => v + 1);
+              navigate({ projectId: id, stage: "journey" });
             }}
-          >
-            SRE Workbench
-          </a>
-        </h1>
-        <label className="project-picker">
-          <span>Project</span>
-          <select
-            aria-label="Project"
-            value={selected ? selected.id : ""}
-            onChange={(event) =>
-              navigate({ projectId: event.target.value, stage: null })
-            }
-          >
-            {!selected && <option value="">Select a project</option>}
-            {list.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <NewProject
-          api={api}
-          onCreated={(id) => {
-            setProjectsVersion((v) => v + 1);
-            navigate({ projectId: id, stage: "journey" });
-          }}
-        />
-        <a
-          href={routePath({
-            projectId: route.projectId,
-            stage: null,
-            settings: true,
-          })}
-          aria-current={route.settings ? "page" : undefined}
-          onClick={(event) => {
-            event.preventDefault();
-            navigate({
-              projectId: route.projectId,
-              stage: null,
-              settings: true,
-            });
-          }}
-        >
-          Settings
-        </a>
-        <SyntheticIndicator active={selected?.contains_synthetic_data} />
-      </header>
+          />
+        }
+      />
       {problem && (
         <div role="alert" className="problem">
           <strong>{problem.code}</strong>: {problem.message}
         </div>
       )}
-      <div className="body">
-        <StageNav route={route} stages={stages} navigate={navigate} />
-        <main>
-          {route.stage && !route.settings && (
-            <div className="eyebrow">
-              Stage {STAGE_ORDER.indexOf(route.stage) + 1} of{" "}
-              {STAGE_ORDER.length}
-            </div>
-          )}
+      <WorkbenchNav route={route} stages={stages} navigate={navigate} />
+      <main className="main">
+        <div className="main-inner">
+          {route.stage && !route.settings && <StepEyebrow stage={route.stage} />}
           {route.settings ? (
             <SettingsScreen api={api} projectId={route.projectId} />
           ) : route.stage === "journey" && route.projectId ? (
@@ -565,6 +420,10 @@ export default function App() {
             />
           ) : route.stage === "dashboard" && route.projectId ? (
             <DashboardScreen api={api} projectId={route.projectId} />
+          ) : route.view === "ingest" && route.projectId ? (
+            <IngestPlaceholder
+              onTopology={() => navigate({ projectId: route.projectId, stage: "topology" })}
+            />
           ) : route.stage ? (
             <>
               <h2>{STAGE_LABELS[route.stage]}</h2>
@@ -577,8 +436,40 @@ export default function App() {
               navigate={navigate}
             />
           )}
-        </main>
-      </div>
+        </div>
+      </main>
     </div>
+  );
+}
+
+/** Which design step, and which of its stages, the page is on. */
+function StepEyebrow({ stage }: { stage: Stage }) {
+  const step = stepOf(stage);
+  if (!step) return <div className="eyebrow">{STAGE_LABELS[stage]}</div>;
+  const n = STEPS.indexOf(step) + 1;
+  return (
+    <div className="eyebrow">
+      Step {n} of {STEPS.length} · {step.label}
+      {step.stages.length > 1 ? ` · ${STAGE_LABELS[stage]}` : ""}
+    </div>
+  );
+}
+
+/** The Ingest step until its screen exists (S13.6): what is brought in, and where it is checked. */
+function IngestPlaceholder({ onTopology }: { onTopology: () => void }) {
+  return (
+    <section aria-label="Ingest">
+      <div className="eyebrow">Step 2 of {STEPS.length} · Ingest</div>
+      <h2>Bring in telemetry and code</h2>
+      <p className="lead">
+        Traces, the code repository and the manifests are read when the topology stage runs. A screen that shows
+        what each source contributed comes with the ingest status story.
+      </p>
+      <p>
+        <button type="button" onClick={onTopology}>
+          Open the topology
+        </button>
+      </p>
+    </section>
   );
 }

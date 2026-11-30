@@ -20,5 +20,6 @@ rust-check:
 wasm-check:
 	$(CARGO) build -p core --target wasm32-unknown-unknown
 
+# S13.1: `npm run layout` checks the built UI at 375 px and 1280 px in Chromium (needs Playwright).
 ui-check:
-	cd ui && npm ci --no-audit --no-fund && npm run lint && npm run typecheck && npm test && npm run build
+	cd ui && npm ci --no-audit --no-fund && npm run lint && npm run typecheck && npm test && npm run build && npm run layout

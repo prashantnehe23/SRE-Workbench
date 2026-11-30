@@ -71,7 +71,7 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S12.2 | Packaging and runbook | Must | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S12.3 | Project export and import | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S12.4 | Neo4j connectivity note | Stretch | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
-| S13.1 | App shell and grouped navigation | Must | UX redesign | todo | Starts after S12.1. |
+| S13.1 | App shell and grouped navigation | Must | UX redesign | review | |
 | S13.2 | Step strip and gate card | Must | UX redesign | todo | Starts after S12.1. |
 | S13.3 | Journey overview | Must | UX redesign | todo | Starts after S12.1. |
 | S13.4 | Shared service map | Must | UX redesign | todo | Starts after S12.1. |

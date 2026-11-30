@@ -381,6 +381,7 @@ function PolicySection({
           {v.policy_approvals.length === 0 ? (
             <p>Not approved yet. Nobody has approved this policy.</p>
           ) : (
+            <div className="table-wrap" tabIndex={0}>
             <table aria-label="Who approved the policy">
               <thead>
                 <tr>
@@ -399,6 +400,7 @@ function PolicySection({
                 ))}
               </tbody>
             </table>
+</div>
           )}
           <form
             aria-label="Approve the policy"
@@ -463,6 +465,7 @@ function Agreed({ v }: { v: SloView }) {
           <>Backed by a simulated baseline and imported telemetry.</>
         )}
       </p>
+      <div className="table-wrap" tabIndex={0}>
       <table aria-label="Who agreed">
         <thead>
           <tr>
@@ -481,6 +484,7 @@ function Agreed({ v }: { v: SloView }) {
           ))}
         </tbody>
       </table>
+</div>
     </section>
   );
 }

@@ -194,6 +194,7 @@ function Loaded({
         </p>
       )}
       <h3>Ranking</h3>
+      <div className="table-wrap" tabIndex={0}>
       <table aria-label="Criticality ranking">
         <thead>
           <tr>
@@ -234,6 +235,7 @@ function Loaded({
           ))}
         </tbody>
       </table>
+</div>
       {stageStatus === "pending" || stageStatus === "failed" ? (
         <p>
           <button type="button" onClick={() => void run()}>

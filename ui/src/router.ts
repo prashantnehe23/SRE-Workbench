@@ -13,6 +13,8 @@ export interface Route {
   simulation?: string | null;
   /** The settings screen: keys for everyone, and the open project's models. */
   settings?: boolean;
+  /** A project page that is not a stage: the Ingest step (S13.1; its screen is S13.6). */
+  view?: "ingest";
 }
 
 export function parseRoute(pathname: string): Route {
@@ -28,6 +30,7 @@ export function parseRoute(pathname: string): Route {
     };
   if (parts[0] !== "projects" || !parts[1])
     return { projectId: null, stage: null, component: null };
+  if (parts[2] === "ingest") return { projectId: parts[1], stage: null, component: null, view: "ingest" };
   const stage = parts[2] === "stages" && isStage(parts[3]) ? parts[3] : null;
   const component =
     stage === "code" && parts[4] === "components" && parts[5] ? parts[5] : null;
@@ -47,6 +50,7 @@ export function routePath(route: Route): string {
       : "/settings";
   if (!route.projectId) return "/";
   const base = `/projects/${encodeURIComponent(route.projectId)}`;
+  if (route.view === "ingest") return `${base}/ingest`;
   if (!route.stage) return base;
   const stage = `${base}/stages/${route.stage}`;
   if (route.stage === "code" && route.component)

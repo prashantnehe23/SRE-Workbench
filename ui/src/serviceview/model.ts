@@ -35,7 +35,6 @@ export function toElements(view: ServiceViewData): ElementDefinition[] {
       style: {
         width: size,
         height: size,
-        "background-color": critical ? "#c2410c" : "#3b82c4",
         "border-style": s.overridden ? "double" : "solid",
         "border-width": s.overridden ? 5 : 2,
       },

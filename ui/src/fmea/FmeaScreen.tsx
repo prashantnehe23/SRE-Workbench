@@ -179,6 +179,7 @@ function Loaded({
       {rows.length === 0 ? (
         <p>No failure modes yet. They appear once the FMEA stage has run.</p>
       ) : (
+        <div className="table-wrap" tabIndex={0}>
         <table aria-label="Failure modes">
           <thead>
             <tr>
@@ -254,6 +255,7 @@ function Loaded({
             })}
           </tbody>
         </table>
+</div>
       )}
       {stageStatus === "pending" || stageStatus === "failed" ? (
         <p>

@@ -11,17 +11,38 @@ export interface GraphHandle {
   cy: Core;
 }
 
-/** The page's own colours, so labels read in light and dark mode alike. */
+/** The page's own colours, so the drawing follows the light or dark theme. Cytoscape cannot read
+ *  CSS variables, so the values of the `--map-*` tokens (tokens.css, S13.1) are read at draw time. */
 export interface Theme {
   text: string;
   background: string;
+  node: string;
+  nodeLine: string;
+  manifest: string;
+  manifestLine: string;
+  edge: string;
+  critical: string;
+  measured: string;
+  measuredLine: string;
+  selected: string;
 }
 
 /** Read the colours the page is using now. */
 export function currentTheme(container: HTMLElement): Theme {
+  const root = getComputedStyle(document.documentElement);
+  const token = (name: string) => root.getPropertyValue(name).trim();
   return {
-    text: getComputedStyle(container).color || "#1b1f24",
-    background: getComputedStyle(document.body).backgroundColor || "#ffffff",
+    text: getComputedStyle(container).color,
+    background: getComputedStyle(document.body).backgroundColor,
+    node: token("--map-node"),
+    nodeLine: token("--map-node-line"),
+    manifest: token("--map-manifest"),
+    manifestLine: token("--map-manifest-line"),
+    edge: token("--map-edge"),
+    critical: token("--map-critical"),
+    measured: token("--map-measured"),
+    measuredLine: token("--map-measured-line"),
+    selected: token("--map-selected"),
   };
 }
 
@@ -37,21 +58,23 @@ export function stylesheet(theme: Theme, large: boolean): cytoscape.StylesheetJs
         color: textColor,
         "text-valign": "bottom",
         "text-margin-y": 4,
-        "background-color": "#3b82c4",
+        "background-color": theme.node,
         "border-width": 2,
-        "border-color": "#1c4f80",
+        "border-color": theme.nodeLine,
         width: 22,
         height: 22,
       },
     },
     // A service only a manifest declares is drawn hollow-ish and dashed: nobody has observed it.
-    { selector: "node.source-manifest", style: { "background-color": "#b7a46a", "border-style": "dashed", "border-color": "#7a6a2f" } },
+    { selector: "node.source-manifest", style: { "background-color": theme.manifest, "border-style": "dashed", "border-color": theme.manifestLine } },
+    // A service labelled critical on the service view (the label also says so, not colour alone).
+    { selector: "node.critical", style: { "background-color": theme.critical } },
     {
       selector: "edge",
       style: {
         width: 2,
-        "line-color": "#7c8794",
-        "target-arrow-color": "#7c8794",
+        "line-color": theme.edge,
+        "target-arrow-color": theme.edge,
         "target-arrow-shape": "triangle",
         // Curved edges are nicer but cost much more to draw; past this size straight ones keep the
         // screen quick (S3.6: 200 nodes in under 2 s).
@@ -72,9 +95,9 @@ export function stylesheet(theme: Theme, large: boolean): cytoscape.StylesheetJs
     { selector: "edge.declared-only", style: { opacity: 0.6 } },
     { selector: "edge.sync.declared-only", style: { "line-style": "dotted" } },
     // Where an SLI is measured: the one node a card is about.
-    { selector: "node.measured", style: { "background-color": "#d9822b", "border-color": "#8a4b0c", width: 30, height: 30, "font-weight": "bold" } },
-    { selector: "edge.conflicted", style: { width: 5, "line-color": "#d9822b", "target-arrow-color": "#d9822b" } },
-    { selector: ":selected", style: { "border-width": 4, "border-color": "#0b5cad", "overlay-opacity": 0.15, "overlay-color": "#0b5cad" } },
+    { selector: "node.measured", style: { "background-color": theme.measured, "border-color": theme.measuredLine, width: 30, height: 30, "font-weight": "bold" } },
+    { selector: "edge.conflicted", style: { width: 5, "line-color": theme.measured, "target-arrow-color": theme.measured } },
+    { selector: ":selected", style: { "border-width": 4, "border-color": theme.selected, "overlay-opacity": 0.15, "overlay-color": theme.selected } },
   ];
 }
 

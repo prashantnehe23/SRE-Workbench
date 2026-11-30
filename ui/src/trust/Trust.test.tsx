@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import css from "../App.css?raw";
+import tokenCss from "../tokens.css?raw";
 import { Computed, EvidenceChips, TRUST_TEXT, TrustState, factFrame } from "./Trust";
 import type { TrustStatus } from "./Trust";
 
@@ -19,7 +20,7 @@ function rulesFor(text: string, needle: string): string {
 
 /** The custom properties defined in a block whose selector matches. */
 function tokens(block: RegExp): Set<string> {
-  const m = css.match(block);
+  const m = tokenCss.match(block);
   if (!m) throw new Error(`no block ${block}`);
   return new Set([...m[0].matchAll(/(--[a-z0-9-]+)\s*:/g)].map((x) => x[1] ?? ""));
 }

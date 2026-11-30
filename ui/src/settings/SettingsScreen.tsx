@@ -310,6 +310,7 @@ function Models({
       <p className="muted">
         Every stage uses this unless you pick another below.
       </p>
+      <div className="table-wrap" tabIndex={0}>
       <table aria-label="Model for each stage">
         <thead>
           <tr>
@@ -350,6 +351,7 @@ function Models({
           ))}
         </tbody>
       </table>
+</div>
       <p>
         <button type="button" onClick={() => void save()}>
           Save models
