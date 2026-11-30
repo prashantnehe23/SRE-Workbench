@@ -5,6 +5,7 @@ import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { BAND_TEXT, componentName, type Direction, firstDirection, SOURCE_TEXT, type SortKey, sortRows } from "./model";
 import { ServiceMap } from "../map/ServiceMap";
+import { Detail, Matrix, band } from "./Matrix";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -141,7 +142,12 @@ function Loaded({
   // TRADEOFF: "All" stays the default for now (the backlog asks for Critical + high first).
   const [only, setOnly] = useState<"all" | "urgent">("all");
   const urgent = fmea.rows.filter((r) => r.priority.band !== "medium");
-  const rows = sortRows(only === "urgent" ? urgent : fmea.rows, sort.key, sort.direction);
+  const [cell, setCell] = useState<[number, number] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const shown = (only === "urgent" ? urgent : fmea.rows).filter(
+    (r) => cell === null || (band(r.severity) === cell[0] && band(r.occurrence) === cell[1]),
+  );
+  const rows = sortRows(shown, sort.key, sort.direction);
   const canEdit = stageStatus === "awaiting_approval";
   const run = async () => {
     setRunError(null);
@@ -184,6 +190,8 @@ function Loaded({
         <p>No failure modes yet. They appear once the FMEA stage has run.</p>
       ) : (
         <div className="table-wrap" tabIndex={0}>
+        <Matrix rows={fmea.rows} cell={cell} onCell={setCell} />
+        <Detail row={fmea.rows.find((r) => r.failure_mode.id === open)} />
         <div className="seg" role="group" aria-label="Show">
           <button type="button" aria-pressed={only === "urgent"} onClick={() => setOnly("urgent")}>
             Critical + high ({urgent.length})
@@ -220,7 +228,10 @@ function Loaded({
                 <tr key={r.failure_mode.id} {...factFrame(env.status, r.failure_mode.id)}>
                   <td>{componentName(r.component_id)}</td>
                   <td>
-                    {r.failure_mode.name}
+                    {r.failure_mode.name}{" "}
+                    <button type="button" className="link" onClick={() => setOpen(r.failure_mode.id)} aria-label={`Details of ${r.failure_mode.name}`}>
+                      Details
+                    </button>
                     <br />
                     <FactBadges envelope={env} />
                     {r.rationale && (

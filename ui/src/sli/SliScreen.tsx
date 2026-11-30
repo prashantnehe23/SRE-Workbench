@@ -13,6 +13,7 @@ import {
   shortId,
 } from "./model";
 import { ServiceMap } from "../map/ServiceMap";
+import { Traceability } from "./Traceability";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -352,6 +353,7 @@ export function SliScreen({
     <section aria-label="SLIs">
       <h2>Service level indicators</h2>
       <ServiceMap api={api} projectId={projectId} title="Service map" defaultOverlay="sli" />
+      <Traceability api={api} projectId={projectId} />
       <p className="legend">
         Each SLI is the share of valid events that are good, never a percentile.
         Boundary SLIs measure where the user meets the system and come first;

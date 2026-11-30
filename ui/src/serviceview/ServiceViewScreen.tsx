@@ -4,6 +4,7 @@ import type { ApiError, CriticalityLabel, ServiceCriticality, ServiceViewData, S
 import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { ServiceMap } from "../map/ServiceMap";
+import { Inspector } from "./Inspector";
 import { INPUT_TEXT, labelLine, LABEL_TEXT, score } from "./model";
 
 function Problem({ error }: { error: ApiError }) {
@@ -124,6 +125,7 @@ function Loaded({
   onChanged: () => void;
 }) {
   const [runError, setRunError] = useState<ApiError | null>(null);
+  const [inspected, setInspected] = useState<string | null>(null);
 
   const canEdit = stageStatus === "awaiting_approval";
   const run = async () => {
@@ -164,7 +166,15 @@ function Loaded({
         </ol>
       )}
       {/* S13.4: the shared map, this journey, criticality overlay. */}
-      <ServiceMap api={api} projectId={projectId} title="Service map" defaultLens="journey" defaultOverlay="criticality" />
+      <ServiceMap
+        api={api}
+        projectId={projectId}
+        title="Service map"
+        defaultLens="journey"
+        defaultOverlay="criticality"
+        onSelect={(sel) => setInspected(sel?.type === "node" ? sel.id : null)}
+      />
+      <Inspector view={view} serviceId={inspected} />
       <h3>Ranking</h3>
       <div className="table-wrap" tabIndex={0}>
       <table aria-label="Criticality ranking">

@@ -18,6 +18,7 @@ import { type GateView, STEPS, stepOf } from "./shell/steps";
 import { StepStrip, currentStep } from "./shell/StepStrip";
 import { GateCard, type GatedStep } from "./shell/GateCard";
 import { RunStage } from "./stages/RunStage";
+import { IngestScreen } from "./ingest/IngestScreen";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
@@ -484,7 +485,9 @@ export default function App() {
           ) : route.stage === "dashboard" && route.projectId ? (
             <DashboardScreen api={api} projectId={route.projectId} />
           ) : route.view === "ingest" && route.projectId ? (
-            <IngestPlaceholder
+            <IngestScreen
+              api={api}
+              projectId={route.projectId}
               onTopology={() => navigate({ projectId: route.projectId, stage: "topology" })}
             />
           ) : route.stage ? (
@@ -528,21 +531,3 @@ function StepEyebrow({ stage }: { stage: Stage }) {
   );
 }
 
-/** The Ingest step until its screen exists (S13.6): what is brought in, and where it is checked. */
-function IngestPlaceholder({ onTopology }: { onTopology: () => void }) {
-  return (
-    <section aria-label="Ingest">
-      <div className="eyebrow">Step 2 of {STEPS.length} · Ingest</div>
-      <h2>Bring in telemetry and code</h2>
-      <p className="lead">
-        Traces, the code repository and the manifests are read when the topology stage runs. A screen that shows
-        what each source contributed comes with the ingest status story.
-      </p>
-      <p>
-        <button type="button" onClick={onTopology}>
-          Open the topology
-        </button>
-      </p>
-    </section>
-  );
-}

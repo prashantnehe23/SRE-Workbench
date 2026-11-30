@@ -283,3 +283,23 @@ tr.fact[data-trust="proposed"] > td:not(.computed-cell) { background: var(--ai-s
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 0.9rem; display: flex; flex-direction: column; gap: 0.2rem; }
 .tile .big { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
 .decisions { margin: 0; padding-left: 1.2rem; }
+
+/* S13.5 (partial): the service inspector. */
+.inspector h4 { margin: 0.6rem 0 0.2rem; }
+.inputs { margin: 0.4rem 0; display: grid; gap: 0.3rem; }
+.inputs div { display: grid; grid-template-columns: minmax(10rem, 14rem) 1fr; gap: 0.6rem; align-items: center; }
+.inputs dt { color: var(--text-2); }
+.inputs dd { margin: 0; }
+.inputs meter { width: 8rem; vertical-align: middle; }
+
+/* S13.7 (partial): risk matrix and detail. */
+.matrix { border-collapse: separate; border-spacing: 3px; }
+.matrix th { font-size: 0.75rem; color: var(--muted); font-weight: 600; padding: 0 0.3rem; }
+.matrix td { width: 3rem; height: 2.4rem; text-align: center; border-radius: 4px; background: var(--surface-2); }
+.matrix td[data-heat="crit"] { background: var(--bad-bg); color: var(--bad-fg); }
+.matrix td[data-heat="high"] { background: var(--warn-bg); color: var(--warn-fg); }
+.matrix td button { min-height: 2rem; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font-weight: 700; }
+.matrix td button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+button.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; text-decoration: underline; }
+.note-ai { border-left: 3px dashed var(--ai); padding-left: 0.6rem; }
