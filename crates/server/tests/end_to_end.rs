@@ -677,7 +677,20 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
             );
         }
     }
-    for table in ["llm_calls", "audit_log"] {
+    let every_table: Vec<String> = {
+        let mut st = sql
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    for table in ["llm_calls", "audit_log", "approvals"] {
+        assert!(every_table.iter().any(|t| t == table), "{table}");
+    }
+    // Spans are the imported fixture telemetry (40 MiB) and hold no typed text, so they are skipped.
+    for table in every_table.iter().filter(|t| t.as_str() != "spans") {
         let mut st = sql.prepare(&format!("SELECT * FROM {table}")).unwrap();
         let n = st.column_count();
         let rows: Vec<String> = st
@@ -694,13 +707,23 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert!(!rows.is_empty(), "{table} is empty");
+        if ["llm_calls", "audit_log", "approvals"].contains(&table.as_str()) {
+            assert!(!rows.is_empty(), "{table} is empty");
+        }
         for row in rows {
             assert!(
                 !row.contains(SECRET),
                 "invariant 5: the key is in {table}: {row}"
             );
         }
+    }
+
+    for f in &all {
+        assert!(
+            !f.body.to_string().contains(SECRET),
+            "invariant 5: the key is in the graph fact {}",
+            f.id
+        );
     }
 
     // 6. The load generator sent traffic only to the built-in loopback stub, and a target off the

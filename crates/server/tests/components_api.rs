@@ -14,7 +14,7 @@ use graph::{Batch, EdgeKind, EdgeRecord, NodeKind, NodeRecord};
 use http_body_util::BodyExt;
 use pipeline::validator::GitSource;
 use serde_json::{Value, json};
-use server::workspace::FsWorkspace;
+use server::workspace::{FsWorkspace, Workspace};
 use sre_core::redact::Redactor;
 use sre_core::{
     CallMode, Calls, Component, ComponentKind, Confidence, Evidence, EvidenceLocator, EvidenceRef,
@@ -504,4 +504,72 @@ async fn a_secret_on_a_cited_line_never_reaches_the_browser() {
     let excerpt = out["excerpt"].as_str().unwrap();
     assert!(excerpt.starts_with("3: const key = "), "{excerpt}");
     assert!(!excerpt.contains("FAKEFAKE"), "{excerpt}");
+}
+
+/// The redactor of a configured key, with no model behind it.
+struct KeyedRedactor(Redactor);
+
+impl server::models::Models for KeyedRedactor {
+    fn for_stage(
+        &self,
+        _engine: &Arc<pipeline::stage::StageEngine>,
+        _run_id: &str,
+        _stage: sre_core::Stage,
+    ) -> Result<server::models::StageModel, server::models::ModelsError> {
+        Err(server::models::ModelsError("no model in this test".into()))
+    }
+    fn redactor(&self) -> Redactor {
+        self.0.clone()
+    }
+}
+
+/// R12 (found by S12.1): a configured key typed into a rule edit (the statement or the editor's name)
+/// is removed before the rule is stored or audited. The key matches no built-in pattern.
+#[tokio::test]
+async fn a_configured_key_typed_into_a_rule_edit_is_not_stored() {
+    const KEY: &str = "plainKEYnoPattern7Q4xZ9";
+    assert_eq!(Redactor::standard().redact(KEY), KEY);
+    let f = fx();
+    f.ws.set_models(Arc::new(KeyedRedactor(
+        Redactor::standard().with_secret(KEY),
+    )))
+    .unwrap();
+    let (s, out) = send(
+        &f.app,
+        "PUT",
+        &rule_uri(GOOD),
+        Some(
+            json!({"editor_name": format!("Alex {KEY}"), "kind": "fallback",
+                    "statement": format!("If the charge fails the order is kept {KEY}.")}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    let graph = f.ws.project_graph("p1").unwrap();
+    let rule = graph
+        .get_node(&sre_core::Id::new(GOOD).unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(
+        rule.body["statement"]
+            .as_str()
+            .unwrap()
+            .starts_with("If the charge fails the order is kept"),
+        "{}",
+        rule.body
+    );
+    assert!(!rule.body.to_string().contains(KEY), "{}", rule.body);
+    let sql = rusqlite::Connection::open(f.ws.db_path()).unwrap();
+    let mut st = sql
+        .prepare("SELECT actor || '|' || COALESCE(before_json, '') || '|' || COALESCE(after_json, '') FROM audit_log")
+        .unwrap();
+    let rows: Vec<String> = st
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert!(!row.contains(KEY), "{row}");
+    }
 }
