@@ -89,10 +89,17 @@ describe("styling (both themes)", () => {
   });
 
   it("keeps the model's styling off computed values", () => {
-    const computed = rulesFor(css, ".computed");
+    // Rules for the computed value itself (`.computed`, `.computed-tag`), not for cells around it.
+    const computed = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => (m[1] ?? "").trim().startsWith(".computed"))
+      .map((m) => m[2] ?? "")
+      .join(";");
     expect(computed).not.toMatch(/--ai/);
     expect(computed).not.toMatch(/dashed/);
     expect(computed).toMatch(/background: var\(--surface\)/);
+    // A proposed table row tints its cells, but not a cell that holds a computed value.
+    expect(css).toMatch(/tr\.fact\[data-trust="proposed"\] > td:not\(\.computed-cell\)/);
+    expect(css).not.toMatch(/tr\.fact\[data-trust="proposed"\] > td \{/);
   });
 });
 
@@ -116,7 +123,9 @@ describe("one language everywhere", () => {
 
   it("every screen that shows a fact's envelope uses the shared trust component", () => {
     for (const [path, text] of screens) {
-      if (/envelope\.status/.test(text) && !/s\.sli\.envelope\.status === "approved"/.test(text)) {
+      // These two read a status only to offer approved SLIs in a selector; they show no fact's state.
+      const selectorsOnly = ["../baseline/BaselineScreen.tsx"];
+      if (/envelope\.status/.test(text) && !selectorsOnly.includes(path)) {
         expect(text, path).toMatch(/TrustState|FactBadges/);
       }
     }

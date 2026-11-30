@@ -1,4 +1,3 @@
-import { Computed, ComputedNote, EvidenceChip, FactBadges, TrustState, factFrame } from "../trust/Trust";
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
 import type {
@@ -19,6 +18,7 @@ import {
   STATE_TEXT,
   statusOf,
 } from "./model";
+import { Computed, ComputedNote, EvidenceChip, FactBadges, TrustState, factFrame } from "../trust/Trust";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -87,7 +87,7 @@ function Trail({
                 <p {...factFrame(trail.value.slo.body.envelope.status, trail.value.slo.id)}>
                   {trail.value.slo.name}:{" "}
                   <strong>{percent(trail.value.slo.body.target)}</strong> over
-                  30 days, rolling. <TrustState status={trail.value.slo.body.envelope.status} />
+                  30 days, rolling. <FactBadges envelope={trail.value.slo.body.envelope} />
                 </p>
                 {status && (
                   <ComputedNote>by the workbench from the stored 1-minute event counts, not by a model.</ComputedNote>
@@ -137,7 +137,7 @@ function Trail({
                 {trail.value.failure_modes.map((f) => (
                   <li key={f.id} {...factFrame(f.body.envelope.status, f.id)}>
                     <strong>{f.name}</strong>: {f.body.effect}{" "}
-                    <TrustState status={f.body.envelope.status} />
+                    <FactBadges envelope={f.body.envelope} />
                   </li>
                 ))}
               </ul>
@@ -276,7 +276,10 @@ export function DashboardScreen({
         <h3>{d.journey.journey.name}</h3>
         <ol className="steps">
           {d.journey.steps.map((s) => (
-            <li key={s.id}>{s.name}</li>
+            <li key={s.id} {...factFrame(s.envelope.status, s.id)}>
+              <span className="step-name">{s.name}</span>
+              <FactBadges envelope={s.envelope} />
+            </li>
           ))}
         </ol>
       </section>

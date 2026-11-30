@@ -66,6 +66,8 @@ const CASES: FactCase[] = [
   { name: "call (code)", scope: 'aside[aria-label="Component detail"]', route: `/projects/p1/stages/code/components/${encodeURIComponent(CODE)}`, op: "getComponent", envelope: (b) => b.calls[0].body.envelope, id: (b) => b.calls[0].id },
   { name: "rule", scope: 'aside[aria-label="Component detail"]', route: `/projects/p1/stages/code/components/${encodeURIComponent(CODE)}`, op: "getComponent", envelope: (b) => b.rules[0].body.envelope, id: (b) => b.rules[0].id },
   { name: "component (list)", scope: 'ul[aria-label="Component list"]', route: "/projects/p1/stages/code", op: "listComponents", envelope: (b) => b.components[0].body.envelope, id: (b) => b.components[0].id },
+  { name: "journey step (service view)", scope: 'ol[aria-label="Journey steps"]', route: "/projects/p1/stages/service_view", op: "getServiceView", envelope: (b) => b.steps[0].envelope, id: (b) => b.steps[0].id },
+  { name: "journey step (dashboard)", scope: 'section[aria-label="Journey"]', route: "/projects/p1/stages/dashboard", op: "getDashboard", envelope: (b) => b.journey.steps[0].envelope, id: (b) => b.journey.steps[0].id },
   { name: "service (service view)", route: "/projects/p1/stages/service_view", op: "getServiceView", envelope: (b) => b.services[0].service.body.envelope, id: (b) => b.services[0].service.id },
   {
     name: "criticality override",
@@ -157,6 +159,7 @@ function serve(c: FactCase, status: TrustStatus) {
   c.envelope(body).status = status;
   return {
     id: c.id(body),
+    source: c.envelope(body).source as string,
     api: mockApi((url, method) => {
       const p = url.pathname;
       if (method !== "GET") return undefined;
@@ -184,7 +187,7 @@ afterEach(() => {
 describe("every fact on every screen carries the shared trust language", () => {
   for (const c of CASES) {
     it.each(STATES)(`${c.name}: %s`, async (status) => {
-      const { id } = serve(c, status);
+      const { id, source } = serve(c, status);
       window.history.pushState({}, "", c.route);
       render(<App />);
       if (c.open) await c.open();
@@ -199,6 +202,46 @@ describe("every fact on every screen carries the shared trust language", () => {
       const badge = frame.querySelector(`.trust[data-trust="${status}"]`);
       expect(badge, "the shared trust label").not.toBeNull();
       expect(badge?.querySelector(".trust-step.on")?.textContent).toBe(TRUST_TEXT[status].label);
+      // The shared evidence component, showing the fact's own source.
+      expect(frame.querySelector(`.ev[data-source="${source}"]`), "the shared evidence chip").not.toBeNull();
     });
   }
+});
+
+describe("computed values are labelled and never styled as a model's", () => {
+  it("labels every figure on an SLO option card as computed", async () => {
+    const options = example("getSloOptions") as Json;
+    mockApi((url, method) => {
+      const p = url.pathname;
+      if (method !== "GET") return undefined;
+      if (p === "/api/projects")
+        return { status: 200, body: { projects: [{ id: "p1", name: "Demo", created_at: 1, contains_synthetic_data: true }] } };
+      if (p === "/api/projects/p1/stages") {
+        const list = example("listStages") as { stages: Json[] };
+        for (const s of list.stages) s.status = "approved";
+        return { status: 200, body: list };
+      }
+      if (p === "/api/projects/p1/slis") {
+        const b = example("listSlis") as Json;
+        b.slis[0].sli.envelope.status = "approved";
+        b.slis[0].sli.id = options.sli_id;
+        return { status: 200, body: b };
+      }
+      if (p === "/api/projects/p1/slos") return { status: 200, body: { slos: [] } };
+      const match = GETS.find((g) => g.re.test(p));
+      return match ? { status: 200, body: match.op === "getSloOptions" ? options : example(match.op) } : undefined;
+    });
+    window.history.pushState({}, "", "/projects/p1/stages/slo");
+    render(<App />);
+    const first = options.options[0] as Json;
+    const card = await screen.findByRole("article", { name: new RegExp(first.name as string, "i") });
+    expect(card.querySelector(".computed-note")).not.toBeNull();
+    const computed = [...card.querySelectorAll(".computed")].map((e) => e.textContent ?? "");
+    // The target, the budget in events and minutes, and the share of budget the baseline used.
+    expect(computed.length, computed.join(" | ")).toBeGreaterThanOrEqual(first.baseline_outcome.budget_consumed_ratio === null ? 3 : 4);
+    expect(computed.some((t) => t.includes(String(first.budget_events ?? "no")))).toBe(true);
+    for (const el of card.querySelectorAll(".computed")) {
+      expect(el.closest("[data-trust]")).toBeNull();
+    }
+  });
 });

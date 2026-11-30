@@ -228,12 +228,12 @@ function Loaded({
                   <td>
                     <Score value={r.detection} source={r.score_sources.detection} />
                   </td>
-                  <td>
+                  <td className="computed-cell">
                     <Computed>
                       <strong>{r.rpn}</strong>
                     </Computed>
                   </td>
-                  <td title={r.priority.reason}>
+                  <td title={r.priority.reason} className="computed-cell">
                     <Computed>
                       <span className="tag" data-band={r.priority.band}>
                         {BAND_TEXT[r.priority.band]}

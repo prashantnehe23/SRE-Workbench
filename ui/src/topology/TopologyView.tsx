@@ -1,9 +1,9 @@
-import { FactBadges, factFrame } from "../trust/Trust";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { ok, useLoad } from "../load";
 import { drawGraph } from "./graph";
 import { describe, type Detail, type Selection, toElements, toModel, type Topology } from "./model";
+import { FactBadges, factFrame } from "../trust/Trust";
 
 function sameSelection(a: Selection, b: Selection): boolean {
   return a?.type === b?.type && a?.id === b?.id;

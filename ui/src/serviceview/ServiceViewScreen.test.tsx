@@ -103,7 +103,7 @@ describe("service view screen", () => {
     api();
     render(<App />);
     const steps = await screen.findByRole("list", { name: "Journey steps" });
-    expect(within(steps).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Review cart", "Pay"]);
+    expect(within(steps).getAllByRole("listitem").map((l) => l.querySelector(".step-name")?.textContent)).toEqual(["Review cart", "Pay"]);
     const table = screen.getByRole("table", { name: "Criticality ranking" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((r) => within(r).getAllByRole("cell")[0]?.firstChild?.textContent)).toEqual(["payment", "ads"]);

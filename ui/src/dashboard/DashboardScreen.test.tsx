@@ -76,7 +76,7 @@ describe("Dashboard", () => {
     const journey = within(
       within(board).getByRole("region", { name: "Journey" }),
     );
-    const steps = journey.getAllByRole("listitem").map((li) => li.textContent);
+    const steps = journey.getAllByRole("listitem").map((li) => li.querySelector(".step-name")?.textContent);
     expect(steps).toEqual(
       ((example("getDashboard") as Json).journey.steps as Json[]).map(
         (s) => s.name,

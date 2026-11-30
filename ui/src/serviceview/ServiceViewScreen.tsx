@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ApiError, CriticalityLabel, ServiceCriticality, ServiceViewData, StageStatus } from "../api/types";
-import { Computed, TrustState, factFrame } from "../trust/Trust";
+import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { drawGraph } from "../topology/graph";
 import { Approve } from "../stages/Approve";
@@ -171,7 +171,10 @@ function Loaded({
       ) : (
         <ol aria-label="Journey steps" className="steps-strip">
           {view.steps.map((s) => (
-            <li key={s.id}>{s.name}</li>
+            <li key={s.id} {...factFrame(s.envelope.status, s.id)}>
+              <span className="step-name">{s.name}</span>
+              <FactBadges envelope={s.envelope} />
+            </li>
           ))}
         </ol>
       )}
@@ -206,16 +209,16 @@ function Loaded({
             <tr key={s.service.id} {...factFrame(s.service.body.envelope.status, s.service.id)}>
               <td>
                 {s.service.name}
-                <TrustState status={s.service.body.envelope.status} />
+                <FactBadges envelope={s.service.body.envelope} />
               </td>
-              <td>
+              <td className="computed-cell">
                 <Computed label="criticality score">{score(s.score)}</Computed>
               </td>
               <td>
                 {labelLine(s)}
                 {s.label_override && (
                   <span {...factFrame(s.label_override.envelope.status, s.label_override.id)}>
-                    {" "}override <TrustState status={s.label_override.envelope.status} />
+                    {" "}override <FactBadges envelope={s.label_override.envelope} />
                   </span>
                 )}
               </td>

@@ -130,13 +130,12 @@ describe("SLO options screen", () => {
     ]);
     const balanced = cards[1] as HTMLElement;
     expect(within(balanced).getByText("99%")).toBeTruthy();
-    expect(within(balanced).getByText(/100 bad events/)).toBeTruthy();
-    expect(within(balanced).getByText(/432 minutes/)).toBeTruthy();
-    expect(within(balanced).getByText(/met by the baseline/i)).toBeTruthy();
-    expect(within(balanced).getByText(/60% of the budget/)).toBeTruthy();
+    // S13.10: each figure sits in its own "computed" span, so the sentence is read as a whole.
+    expect(balanced.textContent).toMatch(/Budget: 100 bad events/);
+    expect(balanced.textContent).toMatch(/or 432 minutes/);
+    expect(balanced.textContent).toMatch(/Met by the baseline, which would have used 60% of the budget/);
     const ambitious = cards[2] as HTMLElement;
-    expect(within(ambitious).getByText(/missed by the baseline/i)).toBeTruthy();
-    expect(within(ambitious).getByText(/120% of the budget/)).toBeTruthy();
+    expect(ambitious.textContent).toMatch(/Missed by the baseline: it would have used 120% of the budget/);
     expect(mock.calls).toContain(
       "GET /api/projects/p1/slis/sli%3Aa.latency/slo-options",
     );

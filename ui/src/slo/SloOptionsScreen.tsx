@@ -1,4 +1,3 @@
-import { Computed, TrustState, factFrame } from "../trust/Trust";
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
 import type {
@@ -19,6 +18,7 @@ import {
   percentText,
   roleLabel,
 } from "./model";
+import { Computed, ComputedNote, FactBadges, factFrame } from "../trust/Trust";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -47,16 +47,23 @@ function Card({
       <p className="slo-target">
         <Computed>{percentText(o.target)}</Computed>
       </p>
+      <ComputedNote>by the workbench from the baseline, not by a model.</ComputedNote>
       <p>
-        Budget: {o.budget_events ?? "no"} bad events at the baseline's volume,
-        or {minutesText(o.budget_minutes)} minutes of full outage in 30 days.
+        Budget: <Computed tag={false}>{o.budget_events ?? "no"}</Computed> bad events at the baseline's volume,
+        or <Computed tag={false}>{minutesText(o.budget_minutes)}</Computed> minutes of full outage in 30 days.
       </p>
       <p>
-        {out.met === null
-          ? "No baseline to compare with."
-          : out.met
-            ? `Met by the baseline, which would have used ${used} of the budget.`
-            : `Missed by the baseline: it would have used ${used} of the budget.`}
+        {out.met === null ? (
+          "No baseline to compare with."
+        ) : out.met ? (
+          <>
+            Met by the baseline, which would have used <Computed tag={false}>{used}</Computed> of the budget.
+          </>
+        ) : (
+          <>
+            Missed by the baseline: it would have used <Computed tag={false}>{used}</Computed> of the budget.
+          </>
+        )}
       </p>
       {choice && (
         <label>
@@ -436,7 +443,7 @@ function Agreed({ v }: { v: SloView }) {
   return (
     <section aria-label="Agreed SLO" {...factFrame(v.slo.envelope.status, v.slo.id)}>
       <h3>
-        Agreed SLO <TrustState status={v.slo.envelope.status} />
+        Agreed SLO <FactBadges envelope={v.slo.envelope} />
       </h3>
       <p className="slo-target">{percentText(v.slo.target)}</p>
       <p>
