@@ -134,6 +134,9 @@ fn default_model(provider: ProviderId) -> &'static str {
 
 type Lookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+/// Stored keys in plain form, and the providers whose stored key cannot be opened.
+type Stored = (Vec<(ProviderId, String)>, Vec<ProviderId>);
+
 /// Reads and writes model settings.
 pub struct SettingsService {
     db_path: PathBuf,
@@ -190,10 +193,7 @@ impl SettingsService {
     }
 
     /// Stored keys in plain form, and the providers whose stored key cannot be opened.
-    fn stored(
-        &self,
-        conn: &Connection,
-    ) -> Result<(Vec<(ProviderId, String)>, Vec<ProviderId>), SettingsError> {
+    fn stored(&self, conn: &Connection) -> Result<Stored, SettingsError> {
         let mut plain = Vec::new();
         let mut broken = Vec::new();
         for (p, value) in db::stored_keys(conn).map_err(storage)? {
@@ -339,17 +339,16 @@ impl SettingsService {
     /// The default for a project that has chosen nothing: `WORKBENCH_MODEL` if it names a provider
     /// with a key, else the first provider with a key. `None` when there is no key at all.
     fn fallback_default(&self, keys: &ProviderKeys) -> Option<Choice> {
-        if let Some(text) = (self.lookup)("WORKBENCH_MODEL") {
-            if let Some((p, m)) = text.trim().split_once('/') {
-                let provider = ProviderId::ALL
-                    .into_iter()
-                    .find(|x| x.name().eq_ignore_ascii_case(p));
-                if let Some(provider) = provider {
-                    if !m.trim().is_empty() && keys.key(provider).is_ok() {
-                        return Some(Choice::new(provider, m.trim()));
-                    }
-                }
-            }
+        let wanted = (self.lookup)("WORKBENCH_MODEL").and_then(|text| {
+            let (p, m) = text.trim().split_once('/')?;
+            let provider = ProviderId::ALL
+                .into_iter()
+                .find(|x| x.name().eq_ignore_ascii_case(p))?;
+            let model = m.trim();
+            (!model.is_empty() && keys.key(provider).is_ok()).then(|| Choice::new(provider, model))
+        });
+        if wanted.is_some() {
+            return wanted;
         }
         keys.configured()
             .first()

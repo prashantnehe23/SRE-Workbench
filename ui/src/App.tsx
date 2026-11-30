@@ -6,6 +6,7 @@ import { type Route, routePath, useRoute } from "./router";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
+import { SettingsScreen } from "./settings/SettingsScreen";
 import { SloOptionsScreen } from "./slo/SloOptionsScreen";
 import { FmeaScreen } from "./fmea/FmeaScreen";
 import { ServiceViewScreen } from "./serviceview/ServiceViewScreen";
@@ -170,9 +171,12 @@ export default function App() {
   useEffect(() => {
     const first = list[0];
     if (projects.state === "ready" && first && !route.projectId) {
-      navigate({ projectId: first.id, stage: null }, true);
+      navigate(
+        { projectId: first.id, stage: null, settings: route.settings },
+        true,
+      );
     }
-  }, [projects.state, list, route.projectId, navigate]);
+  }, [projects.state, list, route.projectId, route.settings, navigate]);
 
   const problem =
     projects.state === "error"
@@ -215,6 +219,24 @@ export default function App() {
             navigate({ projectId: id, stage: "journey" });
           }}
         />
+        <a
+          href={routePath({
+            projectId: route.projectId,
+            stage: null,
+            settings: true,
+          })}
+          aria-current={route.settings ? "page" : undefined}
+          onClick={(event) => {
+            event.preventDefault();
+            navigate({
+              projectId: route.projectId,
+              stage: null,
+              settings: true,
+            });
+          }}
+        >
+          Settings
+        </a>
         <SyntheticIndicator active={selected?.contains_synthetic_data} />
       </header>
       {problem && (
@@ -225,7 +247,9 @@ export default function App() {
       <div className="body">
         <StageNav route={route} stages={stages} navigate={navigate} />
         <main>
-          {route.stage === "journey" && route.projectId ? (
+          {route.settings ? (
+            <SettingsScreen api={api} projectId={route.projectId} />
+          ) : route.stage === "journey" && route.projectId ? (
             <JourneyView
               api={api}
               projectId={route.projectId}

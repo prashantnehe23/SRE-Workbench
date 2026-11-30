@@ -522,6 +522,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The model providers, whether each has a key, and how keys are stored
+         * @description A key is never returned: only `key_hint` (dots and its last four characters), where it came
+         *     from (`settings` for one typed in Settings, `environment` for the provider's variable) and
+         *     the result of the last check. `key_storage` says whether typed keys are kept encrypted
+         *     (`WORKBENCH_SECRET_KEY` is set) or as typed (`plaintext`, for a local trial only). `status` is
+         *     `missing`, `unchecked`, `valid`, `invalid`, `unverified` or `undecryptable` (a stored key
+         *     cannot be opened with the current secret key).
+         */
+        get: operations["listProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The models a person may choose, with their prices
+         * @description Only models with a price are offered, because a model with no price cannot be held to the cost cap. `key_ready` is true when the model's provider has a key.
+         */
+        get: operations["getModelCatalogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/providers/{providerId}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Type in a provider's key
+         * @description The key is checked with the provider first. One the provider rejects is refused (422
+         *     `key_rejected`) and not kept. One that cannot be checked (provider unreachable, or a key
+         *     not allowed to list models) is kept and shown as `unverified`. It is stored encrypted when
+         *     `WORKBENCH_SECRET_KEY` is set. The key is never returned, logged or sent to a model. A
+         *     key typed here wins over the provider's environment variable.
+         */
+        put: operations["putProviderKey"];
+        post?: never;
+        /**
+         * Remove a key typed in Settings
+         * @description Only a key typed in Settings is removed; a key from the environment is never touched. The provider falls back to the environment's key if there is one. 404 when no key was typed.
+         */
+        delete: operations["deleteProviderKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/providers/{providerId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the key in use for a provider again
+         * @description 409 when the provider has no key to check.
+         */
+        post: operations["verifyProviderKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/model-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Which model each stage of the project asks
+         * @description A default for the project and optional overrides by stage, for the five stages that use a
+         *     model (journey, code, fmea, sli, slo). `configured` is false until a person saves a choice;
+         *     until then `default` is the first provider with a key (or `WORKBENCH_MODEL`), and `null` when
+         *     no provider has a key. `effective` says what each model stage would really use and what it
+         *     costs per million tokens.
+         */
+        get: operations["getModelConfig"];
+        /**
+         * Choose the project's default model and per-stage overrides
+         * @description Every model must be in the catalogue (422 otherwise) and every provider used must have a key
+         *     (409 `missing_api_key`). A stage that does not use a model cannot be given one (422). The
+         *     whole choice is replaced; a stage left out uses the default.
+         */
+        put: operations["putModelConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{projectId}/simulations": {
         parameters: {
             query?: never;
@@ -1215,6 +1344,75 @@ export interface components {
             failure_modes: components["schemas"]["FailureModeNode"][];
             evidence: components["schemas"]["EvidenceNode"][];
         };
+        ProviderView: {
+            /** @enum {string} */
+            id: "openai" | "mistral";
+            display: string;
+            /** @description The environment variable the provider's key may be set in instead. */
+            env_var: string;
+            key_set: boolean;
+            /** @description Dots and the last four characters. Never the key. */
+            key_hint: string | null;
+            /** @enum {string|null} */
+            source: "settings" | "environment" | null;
+            /** @enum {string} */
+            status: "missing" | "unchecked" | "valid" | "invalid" | "unverified" | "undecryptable";
+        };
+        ProviderList: {
+            /**
+             * @description Whether keys typed in Settings are kept encrypted.
+             * @enum {string}
+             */
+            key_storage: "encrypted" | "plaintext";
+            providers: components["schemas"]["ProviderView"][];
+        };
+        ProviderKeyBody: {
+            api_key: string;
+        };
+        ModelEntry: {
+            /** @enum {string} */
+            provider: "openai" | "mistral";
+            model: string;
+            /** @description USD per million input tokens. */
+            input_per_1m: number;
+            /** @description USD per million output tokens. */
+            output_per_1m: number;
+            key_ready: boolean;
+        };
+        ModelCatalogue: {
+            models: components["schemas"]["ModelEntry"][];
+        };
+        ModelChoice: {
+            /** @enum {string} */
+            provider: "openai" | "mistral";
+            model: string;
+        };
+        ModelConfigBody: {
+            default: components["schemas"]["ModelChoice"];
+            /** @description Overrides by stage, for journey, code, fmea, sli and slo. */
+            stages?: {
+                [key: string]: components["schemas"]["ModelChoice"];
+            };
+        };
+        EffectiveModel: {
+            /** @enum {string} */
+            stage: "journey" | "code" | "fmea" | "sli" | "slo";
+            /** @enum {string} */
+            provider: "openai" | "mistral";
+            model: string;
+            overridden: boolean;
+            input_per_1m: number | null;
+            output_per_1m: number | null;
+        };
+        ModelConfigView: {
+            /** @description False until a person saves a choice. */
+            configured: boolean;
+            default: components["schemas"]["ModelChoice"] | null;
+            stages: {
+                [key: string]: components["schemas"]["ModelChoice"];
+            };
+            effective: components["schemas"]["EffectiveModel"][];
+        };
         SimulationCreate: {
             sli_id: string;
             /** @description A whole number of requests a second. */
@@ -1759,6 +1957,7 @@ export interface components {
         FailureModeId: string;
         SliId: string;
         SloId: string;
+        ProviderId: "openai" | "mistral";
         SimulationId: string;
         ComponentId: string;
         RuleId: string;
@@ -3550,6 +3749,399 @@ export interface operations {
             };
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Both providers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "key_storage": "encrypted",
+                     *       "providers": [
+                     *         {
+                     *           "id": "openai",
+                     *           "display": "OpenAI",
+                     *           "env_var": "OPENAI_API_KEY",
+                     *           "key_set": true,
+                     *           "key_hint": "••••abcd",
+                     *           "source": "settings",
+                     *           "status": "valid"
+                     *         },
+                     *         {
+                     *           "id": "mistral",
+                     *           "display": "Mistral",
+                     *           "env_var": "MISTRAL_API_KEY",
+                     *           "key_set": false,
+                     *           "key_hint": null,
+                     *           "source": null,
+                     *           "status": "missing"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProviderList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getModelCatalogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalogue, OpenAI first, then by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "models": [
+                     *         {
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o",
+                     *           "input_per_1m": 2.5,
+                     *           "output_per_1m": 10,
+                     *           "key_ready": true
+                     *         },
+                     *         {
+                     *           "provider": "mistral",
+                     *           "model": "mistral-small-latest",
+                     *           "input_per_1m": 0.2,
+                     *           "output_per_1m": 0.6,
+                     *           "key_ready": false
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCatalogue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putProviderKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "api_key": "sk-..."
+                 *     }
+                 */
+                "application/json": components["schemas"]["ProviderKeyBody"];
+            };
+        };
+        responses: {
+            /** @description The provider as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "openai",
+                     *       "display": "OpenAI",
+                     *       "env_var": "OPENAI_API_KEY",
+                     *       "key_set": true,
+                     *       "key_hint": "••••abcd",
+                     *       "source": "settings",
+                     *       "status": "valid"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProviderView"];
+                };
+            };
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteProviderKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The provider as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "openai",
+                     *       "display": "OpenAI",
+                     *       "env_var": "OPENAI_API_KEY",
+                     *       "key_set": false,
+                     *       "key_hint": null,
+                     *       "source": null,
+                     *       "status": "missing"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProviderView"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    verifyProviderKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The provider with the fresh result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "openai",
+                     *       "display": "OpenAI",
+                     *       "env_var": "OPENAI_API_KEY",
+                     *       "key_set": true,
+                     *       "key_hint": "••••abcd",
+                     *       "source": "settings",
+                     *       "status": "valid"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProviderView"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getModelConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project's choice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "configured": true,
+                     *       "default": {
+                     *         "provider": "openai",
+                     *         "model": "gpt-4o-mini"
+                     *       },
+                     *       "stages": {
+                     *         "code": {
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o"
+                     *         },
+                     *         "fmea": {
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o"
+                     *         }
+                     *       },
+                     *       "effective": [
+                     *         {
+                     *           "stage": "journey",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o-mini",
+                     *           "overridden": false,
+                     *           "input_per_1m": 0.15,
+                     *           "output_per_1m": 0.6
+                     *         },
+                     *         {
+                     *           "stage": "code",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o",
+                     *           "overridden": true,
+                     *           "input_per_1m": 2.5,
+                     *           "output_per_1m": 10
+                     *         },
+                     *         {
+                     *           "stage": "fmea",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o",
+                     *           "overridden": true,
+                     *           "input_per_1m": 2.5,
+                     *           "output_per_1m": 10
+                     *         },
+                     *         {
+                     *           "stage": "sli",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o-mini",
+                     *           "overridden": false,
+                     *           "input_per_1m": 0.15,
+                     *           "output_per_1m": 0.6
+                     *         },
+                     *         {
+                     *           "stage": "slo",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o-mini",
+                     *           "overridden": false,
+                     *           "input_per_1m": 0.15,
+                     *           "output_per_1m": 0.6
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelConfigView"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    putModelConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "default": {
+                 *         "provider": "openai",
+                 *         "model": "gpt-4o-mini"
+                 *       },
+                 *       "stages": {
+                 *         "code": {
+                 *           "provider": "openai",
+                 *           "model": "gpt-4o"
+                 *         },
+                 *         "fmea": {
+                 *           "provider": "openai",
+                 *           "model": "gpt-4o"
+                 *         }
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ModelConfigBody"];
+            };
+        };
+        responses: {
+            /** @description The project's choice as saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "configured": true,
+                     *       "default": {
+                     *         "provider": "openai",
+                     *         "model": "gpt-4o-mini"
+                     *       },
+                     *       "stages": {
+                     *         "code": {
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o"
+                     *         }
+                     *       },
+                     *       "effective": [
+                     *         {
+                     *           "stage": "journey",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o-mini",
+                     *           "overridden": false,
+                     *           "input_per_1m": 0.15,
+                     *           "output_per_1m": 0.6
+                     *         },
+                     *         {
+                     *           "stage": "code",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o",
+                     *           "overridden": true,
+                     *           "input_per_1m": 2.5,
+                     *           "output_per_1m": 10
+                     *         },
+                     *         {
+                     *           "stage": "fmea",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o-mini",
+                     *           "overridden": false,
+                     *           "input_per_1m": 0.15,
+                     *           "output_per_1m": 0.6
+                     *         },
+                     *         {
+                     *           "stage": "sli",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o-mini",
+                     *           "overridden": false,
+                     *           "input_per_1m": 0.15,
+                     *           "output_per_1m": 0.6
+                     *         },
+                     *         {
+                     *           "stage": "slo",
+                     *           "provider": "openai",
+                     *           "model": "gpt-4o-mini",
+                     *           "overridden": false,
+                     *           "input_per_1m": 0.15,
+                     *           "output_per_1m": 0.6
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelConfigView"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

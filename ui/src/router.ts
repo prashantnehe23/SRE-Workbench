@@ -11,10 +11,21 @@ export interface Route {
   component?: string | null;
   /** The simulation open on the baseline screen. */
   simulation?: string | null;
+  /** The settings screen: keys for everyone, and the open project's models. */
+  settings?: boolean;
 }
 
 export function parseRoute(pathname: string): Route {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "settings")
+    return { projectId: null, stage: null, component: null, settings: true };
+  if (parts[0] === "projects" && parts[1] && parts[2] === "settings")
+    return {
+      projectId: parts[1],
+      stage: null,
+      component: null,
+      settings: true,
+    };
   if (parts[0] !== "projects" || !parts[1])
     return { projectId: null, stage: null, component: null };
   const stage = parts[2] === "stages" && isStage(parts[3]) ? parts[3] : null;
@@ -30,6 +41,10 @@ export function parseRoute(pathname: string): Route {
 }
 
 export function routePath(route: Route): string {
+  if (route.settings)
+    return route.projectId
+      ? `/projects/${encodeURIComponent(route.projectId)}/settings`
+      : "/settings";
   if (!route.projectId) return "/";
   const base = `/projects/${encodeURIComponent(route.projectId)}`;
   if (!route.stage) return base;

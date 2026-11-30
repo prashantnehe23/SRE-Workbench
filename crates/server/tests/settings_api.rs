@@ -17,7 +17,7 @@ use llm::config::ProviderId;
 use llm::secrets::Vault;
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use server::models::{Models, StoredModels};
+use server::models::StoredModels;
 use server::settings::SettingsService;
 use server::workspace::{FsWorkspace, Workspace};
 use sre_core::Stage;
