@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
@@ -34,7 +41,9 @@ describe("stage navigation", () => {
   });
 
   it("shows a readable label for each of the five statuses", async () => {
-    twoProjectsApi({ p1: ["pending", "running", "awaiting_approval", "approved", "failed"] });
+    twoProjectsApi({
+      p1: ["pending", "running", "awaiting_approval", "approved", "failed"],
+    });
     visit("/projects/p1");
     render(<App />);
     const items = (await nav()).getAllByRole("listitem");
@@ -45,7 +54,9 @@ describe("stage navigation", () => {
     expect(text(3)).toContain("Approved");
     expect(text(4)).toContain("Failed");
     // Status is text, not colour alone.
-    expect(items[2]?.querySelector("[data-status]")?.getAttribute("data-status")).toBe("awaiting_approval");
+    expect(
+      items[2]?.querySelector("[data-status]")?.getAttribute("data-status"),
+    ).toBe("awaiting_approval");
   });
 
   it("has a label for every status in the contract", () => {
@@ -61,7 +72,19 @@ describe("stage navigation", () => {
   it("still lists the nine stages, and says why, when the API cannot answer", async () => {
     mockApi((url) => {
       if (url.pathname === "/api/projects") {
-        return { status: 200, body: { projects: [{ id: "p1", name: "Checkout demo", created_at: 1, contains_synthetic_data: false }] } };
+        return {
+          status: 200,
+          body: {
+            projects: [
+              {
+                id: "p1",
+                name: "Checkout demo",
+                created_at: 1,
+                contains_synthetic_data: false,
+              },
+            ],
+          },
+        };
       }
       return { status: 501, body: errorExample() };
     });
@@ -101,7 +124,9 @@ describe("no project to show", () => {
     render(<App />);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("does not exist");
-    expect(screen.getByTestId("synthetic-indicator").getAttribute("data-active")).toBe("unknown");
+    expect(
+      screen.getByTestId("synthetic-indicator").getAttribute("data-active"),
+    ).toBe("unknown");
   });
 });
 
@@ -110,12 +135,20 @@ describe("project selector", () => {
     const api = twoProjectsApi();
     visit("/projects/p1");
     render(<App />);
-    const select = (await screen.findByRole("combobox", { name: "Project" })) as HTMLSelectElement;
+    const select = (await screen.findByRole("combobox", {
+      name: "Project",
+    })) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("p1"));
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Checkout demo", "Payments demo"]);
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Checkout demo", "Payments demo"]);
     fireEvent.change(select, { target: { value: "p2" } });
     await waitFor(() => expect(window.location.pathname).toBe("/projects/p2"));
-    await waitFor(() => expect(api.calls).toContain("GET /api/projects/p2/stages"));
+    await waitFor(() =>
+      expect(api.calls).toContain("GET /api/projects/p2/stages"),
+    );
   });
 
   it("selects the first project when none is chosen", async () => {
@@ -132,9 +165,17 @@ describe("synthetic data indicator (R8)", () => {
     render(<App />);
     const slot = await screen.findByTestId("synthetic-indicator");
     await waitFor(() => expect(slot.getAttribute("data-active")).toBe("false"));
-    fireEvent.change(await screen.findByRole("combobox", { name: "Project" }), { target: { value: "p2" } });
-    await waitFor(() => expect(screen.getByTestId("synthetic-indicator").getAttribute("data-active")).toBe("true"));
-    expect(screen.getByTestId("synthetic-indicator").textContent).toContain("Synthetic data");
+    fireEvent.change(await screen.findByRole("combobox", { name: "Project" }), {
+      target: { value: "p2" },
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("synthetic-indicator").getAttribute("data-active"),
+      ).toBe("true"),
+    );
+    expect(screen.getByTestId("synthetic-indicator").textContent).toContain(
+      "Synthetic data",
+    );
   });
 
   it("stays on screen when moving between stages", async () => {
@@ -143,8 +184,12 @@ describe("synthetic data indicator (R8)", () => {
     render(<App />);
     const link = (await nav()).getByRole("link", { name: /FMEA/ });
     fireEvent.click(link);
-    await waitFor(() => expect(window.location.pathname).toBe("/projects/p2/stages/fmea"));
-    expect(screen.getByTestId("synthetic-indicator").getAttribute("data-active")).toBe("true");
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/projects/p2/stages/fmea"),
+    );
+    expect(
+      screen.getByTestId("synthetic-indicator").getAttribute("data-active"),
+    ).toBe("true");
   });
 });
 
@@ -157,17 +202,67 @@ describe("reload shows the same state (R17)", () => {
 
     const first = render(<App />);
     await nav();
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Project" })).toHaveProperty("value", "p2"));
-    await waitFor(() => expect(first.container.textContent).toContain("Awaiting approval"));
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Project" })).toHaveProperty(
+        "value",
+        "p2",
+      ),
+    );
+    await waitFor(() =>
+      expect(first.container.textContent).toContain("Awaiting approval"),
+    );
     const before = document.body.innerHTML;
     cleanup(); // the page is gone: nothing survives but the URL
 
     const second = render(<App />);
-    await waitFor(() => expect(second.container.textContent).toContain("Awaiting approval"));
+    await waitFor(() =>
+      expect(second.container.textContent).toContain("Awaiting approval"),
+    );
     await waitFor(() => expect(document.body.innerHTML).toBe(before));
-    expect(screen.getByRole("link", { name: /Topology/ }).getAttribute("aria-current")).toBe("page");
+    expect(
+      screen
+        .getByRole("link", { name: /Topology/ })
+        .getAttribute("aria-current"),
+    ).toBe("page");
     expect(setItem).not.toHaveBeenCalled();
     expect(getItem).not.toHaveBeenCalled();
     expect(document.cookie).toBe("");
+  });
+});
+
+describe("overview", () => {
+  it("counts approved stages and points at the first one that is not approved", async () => {
+    twoProjectsApi({
+      p1: ["approved", "approved", "awaiting_approval", "pending"],
+    });
+    visit("/projects/p1");
+    render(<App />);
+    const bar = await screen.findByRole("progressbar", {
+      name: "Stages approved",
+    });
+    expect(bar.getAttribute("aria-valuenow")).toBe("2");
+    expect(bar.getAttribute("aria-valuemax")).toBe("9");
+    const next = within(
+      await screen.findByRole("region", { name: "Next step" }),
+    );
+    expect(
+      next.getByRole("heading", {
+        name: STAGE_LABELS[STAGE_ORDER[2] ?? "code"],
+      }),
+    ).toBeTruthy();
+    fireEvent.click(next.getByRole("button", { name: /Review/ }));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/projects/p1/stages/code"),
+    );
+  });
+
+  it("says what a stage is for on its card and links to it", async () => {
+    twoProjectsApi();
+    visit("/projects/p1");
+    render(<App />);
+    const cards = await screen.findAllByRole("link", {
+      name: /Describe the user journey/,
+    });
+    expect(cards[0]?.getAttribute("href")).toBe("/projects/p1/stages/journey");
   });
 });

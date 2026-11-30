@@ -60,7 +60,7 @@ function KeyStorage({ storage }: { storage: ProviderList["key_storage"] }) {
     <p
       role="note"
       aria-label="How keys are stored"
-      className={storage === "plaintext" ? "problem" : "muted"}
+      className={storage === "plaintext" ? "notice" : "muted"}
     >
       {storage === "encrypted" ? (
         <>

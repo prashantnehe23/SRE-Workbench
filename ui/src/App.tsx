@@ -3,7 +3,13 @@ import { createApiClient } from "./api/client";
 import type { Project, StageState } from "./api/types";
 import { type Load, asApiError, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
-import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
+import {
+  STAGE_GROUPS,
+  STAGE_LABELS,
+  STAGE_ORDER,
+  STAGE_PURPOSE,
+  STATUS_LABELS,
+} from "./stages";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
@@ -83,6 +89,81 @@ function NewProject({
   );
 }
 
+function StatusIcon({ status }: { status: string | undefined }) {
+  if (status === "approved")
+    return (
+      <svg
+        className="step-icon"
+        viewBox="0 0 24 24"
+        role="img"
+        aria-label="Approved"
+      >
+        <circle cx="12" cy="12" r="11" fill="var(--done)" />
+        <path
+          d="M7 12.5l3.2 3.2L17 8.8"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  if (status === "awaiting_approval" || status === "running")
+    return (
+      <svg
+        className="step-icon"
+        viewBox="0 0 24 24"
+        role="img"
+        aria-label="Needs your attention"
+      >
+        <circle
+          cx="12"
+          cy="12"
+          r="10"
+          fill="var(--surface)"
+          stroke="var(--accent)"
+          strokeWidth="2.2"
+        />
+        <circle cx="12" cy="12" r="4.5" fill="var(--accent)" />
+      </svg>
+    );
+  if (status === "failed")
+    return (
+      <svg
+        className="step-icon"
+        viewBox="0 0 24 24"
+        role="img"
+        aria-label="Failed"
+      >
+        <circle cx="12" cy="12" r="11" fill="var(--trouble)" />
+        <path
+          d="M8 8l8 8M16 8l-8 8"
+          stroke="#fff"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  return (
+    <svg
+      className="step-icon"
+      viewBox="0 0 24 24"
+      role="img"
+      aria-label="Not started"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="10"
+        fill="var(--surface)"
+        stroke="var(--line-strong)"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 function StageNav({
   route,
   stages,
@@ -96,8 +177,34 @@ function StageNav({
     stages.state === "ready" ? stages.value.map((s) => [s.stage, s]) : [],
   );
   const projectId = route.projectId;
+  const approved = STAGE_ORDER.filter(
+    (s) => byStage.get(s)?.status === "approved",
+  ).length;
+  const groupOf = new Map(
+    STAGE_GROUPS.flatMap((g) => g.stages.map((s) => [s, g] as const)),
+  );
   return (
     <nav aria-label="Stages" className="stage-nav">
+      {stages.state === "ready" && (
+        <div className="progress">
+          <div className="eyebrow">Your progress</div>
+          <div className="progress-count">
+            {approved} of {STAGE_ORDER.length} stages approved
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Stages approved"
+            aria-valuemin={0}
+            aria-valuemax={STAGE_ORDER.length}
+            aria-valuenow={approved}
+            className="bar"
+          >
+            <div
+              style={{ width: `${(approved / STAGE_ORDER.length) * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
       <ol>
         {STAGE_ORDER.map((stage) => {
           const status = byStage.get(stage)?.status;
@@ -108,11 +215,24 @@ function StageNav({
               : stages.state === "loading"
                 ? "Loading"
                 : "Status unavailable";
+          const group = groupOf.get(stage);
+          const heading =
+            group && group.stages[0] === stage ? (
+              <div className="stage-group" aria-hidden="true">
+                {group.label}
+              </div>
+            ) : null;
           const body = (
             <>
-              <span className="stage-name">{STAGE_LABELS[stage]}</span>
-              <span className="stage-status" data-status={status ?? "unknown"}>
-                {label}
+              <StatusIcon status={status} />
+              <span className="stage-text">
+                <span className="stage-name">{STAGE_LABELS[stage]}</span>
+                <span
+                  className="stage-status"
+                  data-status={status ?? "unknown"}
+                >
+                  {label}
+                </span>
               </span>
             </>
           );
@@ -120,12 +240,14 @@ function StageNav({
           if (!projectId) {
             return (
               <li key={stage}>
+                {heading}
                 <div className="stage-row">{body}</div>
               </li>
             );
           }
           return (
             <li key={stage}>
+              {heading}
               <a
                 href={routePath({ projectId, stage })}
                 aria-current={route.stage === stage ? "page" : undefined}
@@ -141,6 +263,107 @@ function StageNav({
         })}
       </ol>
     </nav>
+  );
+}
+
+/** Where a project stands and what to do next. */
+function Overview({
+  stages,
+  projectId,
+  navigate,
+}: {
+  stages: Load<StageState[]>;
+  projectId: string | null;
+  navigate: (r: Route) => void;
+}) {
+  if (!projectId)
+    return (
+      <>
+        <h2>Welcome</h2>
+        <p className="lead">
+          Create a project with the box at the top to start. The workbench takes
+          one user journey from a description to an agreed target, an error
+          budget and a dashboard.
+        </p>
+      </>
+    );
+  const byStage = new Map(
+    stages.state === "ready" ? stages.value.map((s) => [s.stage, s]) : [],
+  );
+  const next = STAGE_ORDER.find((s) => byStage.get(s)?.status !== "approved");
+  const nextStatus = next ? byStage.get(next)?.status : undefined;
+  return (
+    <>
+      <h2>Overview</h2>
+      <p className="lead">
+        Nine stages take one journey from a description to an agreed target.
+        Each stage waits for your approval before the next one builds on it.
+      </p>
+      {stages.state === "ready" && (
+        <section className="card next" aria-label="Next step">
+          {next ? (
+            <>
+              <div>
+                <div className="eyebrow">Next step</div>
+                <h3>{STAGE_LABELS[next]}</h3>
+                <p className="muted">
+                  {STAGE_PURPOSE[next]}
+                  {nextStatus === "awaiting_approval"
+                    ? " It is waiting for you to review and approve it."
+                    : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => navigate({ projectId, stage: next })}
+              >
+                {nextStatus === "awaiting_approval" ? "Review" : "Open"}{" "}
+                {STAGE_LABELS[next]}
+              </button>
+            </>
+          ) : (
+            <div>
+              <div className="eyebrow">All done</div>
+              <h3>Every stage is approved</h3>
+            </div>
+          )}
+        </section>
+      )}
+      {STAGE_GROUPS.map((g) => (
+        <section key={g.label} aria-label={g.label}>
+          <h3 className="group-title">{g.label}</h3>
+          <div className="overview-grid">
+            {g.stages.map((stage) => {
+              const status = byStage.get(stage)?.status;
+              return (
+                <a
+                  key={stage}
+                  className="card stage-card"
+                  href={routePath({ projectId, stage })}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate({ projectId, stage });
+                  }}
+                >
+                  <span className="stage-card-head">
+                    <StatusIcon status={status} />
+                    <strong>{STAGE_LABELS[stage]}</strong>
+                  </span>
+                  <span className="muted">{STAGE_PURPOSE[stage]}</span>
+                  <span
+                    className="stage-status"
+                    data-status={status ?? "unknown"}
+                  >
+                    {status ? STATUS_LABELS[status] : "Status unavailable"}
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }
 
@@ -194,7 +417,17 @@ export default function App() {
   return (
     <div className="shell">
       <header className="top">
-        <h1>SRE Workbench</h1>
+        <h1>
+          <a
+            href={routePath({ projectId: route.projectId, stage: null })}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate({ projectId: route.projectId, stage: null });
+            }}
+          >
+            SRE Workbench
+          </a>
+        </h1>
         <label className="project-picker">
           <span>Project</span>
           <select
@@ -247,6 +480,12 @@ export default function App() {
       <div className="body">
         <StageNav route={route} stages={stages} navigate={navigate} />
         <main>
+          {route.stage && !route.settings && (
+            <div className="eyebrow">
+              Stage {STAGE_ORDER.indexOf(route.stage) + 1} of{" "}
+              {STAGE_ORDER.length}
+            </div>
+          )}
           {route.settings ? (
             <SettingsScreen api={api} projectId={route.projectId} />
           ) : route.stage === "journey" && route.projectId ? (
@@ -329,7 +568,11 @@ export default function App() {
               <p>The screen for this stage is built with its epic.</p>
             </>
           ) : (
-            <p>Choose a stage on the left to see where it stands.</p>
+            <Overview
+              stages={stages}
+              projectId={route.projectId}
+              navigate={navigate}
+            />
           )}
         </main>
       </div>
