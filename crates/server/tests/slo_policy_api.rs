@@ -9,7 +9,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use graph::{NodeKind, NodeRecord};
 use http_body_util::BodyExt;
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use server::workspace::{FsWorkspace, Workspace};
 use sre_core::redact::Redactor;
@@ -98,27 +98,6 @@ impl World {
     }
     async fn create(&self, body: Value) -> (StatusCode, Value) {
         call(&self.app, "POST", &self.slos(), Some(body)).await
-    }
-    fn spans(&self, n: i64) {
-        let conn = self.conn();
-        for i in 0..n {
-            let end = 1_700_000_000_000_000_000_i64 + i * 1_000_000;
-            conn.execute(
-                "INSERT INTO spans (trace_id, span_id, parent_span_id, service, name, kind, start_unix_nano, end_unix_nano, status_code, attributes_json) \
-                 VALUES (?1, ?1, NULL, 'web', 'POST /buy', 'server', ?2, ?3, 'ok', '{}')",
-                params![format!("t{i}"), end - 20_000_000, end],
-            )
-            .unwrap();
-        }
-    }
-    fn simulation(&self) {
-        self.conn()
-            .execute(
-                "INSERT INTO simulations (id, project_id, sli_id, config_json, status, origin, started_at, baseline_json) \
-                 VALUES ('sim1', ?1, ?2, '{}', 'done', 'synthetic', 1, '{}')",
-                params![self.project, SLI],
-            )
-            .unwrap();
     }
 }
 
