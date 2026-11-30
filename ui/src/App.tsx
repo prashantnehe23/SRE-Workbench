@@ -12,6 +12,7 @@ import {
 } from "./stages";
 import { WorkbenchNav } from "./shell/Nav";
 import { ServiceMap } from "./map/ServiceMap";
+import { NeedsDecision, OverviewTiles } from "./overview/NeedsDecision";
 import { TopBar } from "./shell/TopBar";
 import { type GateView, STEPS, stepOf } from "./shell/steps";
 import { StepStrip, currentStep } from "./shell/StepStrip";
@@ -182,6 +183,8 @@ function Overview({
   return (
     <>
       <h2>Overview</h2>
+      <OverviewTiles api={api} projectId={projectId} />
+      <NeedsDecision api={api} projectId={projectId} navigate={navigate} />
       <ServiceMap
         api={api}
         projectId={projectId}

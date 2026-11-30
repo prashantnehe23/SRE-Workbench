@@ -137,7 +137,11 @@ function Loaded({
 }) {
   const [sort, setSort] = useState<{ key: SortKey; direction: Direction }>({ key: "rpn", direction: "desc" });
   const [runError, setRunError] = useState<ApiError | null>(null);
-  const rows = sortRows(fmea.rows, sort.key, sort.direction);
+  // S13.7 (partial): filter by the priority band the server serves; the UI does not classify (R3).
+  // TRADEOFF: "All" stays the default for now (the backlog asks for Critical + high first).
+  const [only, setOnly] = useState<"all" | "urgent">("all");
+  const urgent = fmea.rows.filter((r) => r.priority.band !== "medium");
+  const rows = sortRows(only === "urgent" ? urgent : fmea.rows, sort.key, sort.direction);
   const canEdit = stageStatus === "awaiting_approval";
   const run = async () => {
     setRunError(null);
@@ -180,6 +184,14 @@ function Loaded({
         <p>No failure modes yet. They appear once the FMEA stage has run.</p>
       ) : (
         <div className="table-wrap" tabIndex={0}>
+        <div className="seg" role="group" aria-label="Show">
+          <button type="button" aria-pressed={only === "urgent"} onClick={() => setOnly("urgent")}>
+            Critical + high ({urgent.length})
+          </button>
+          <button type="button" aria-pressed={only === "all"} onClick={() => setOnly("all")}>
+            All ({fmea.rows.length})
+          </button>
+        </div>
         <table aria-label="Failure modes">
           <thead>
             <tr>

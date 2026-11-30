@@ -277,3 +277,9 @@ tr.fact[data-trust="proposed"] > td:not(.computed-cell) { background: var(--ai-s
 .map-nodes button[data-cls="sli-measured"] { border-color: var(--map-sli); }
 .map-nodes button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hover); border-color: var(--accent); }
 .map-picked { margin: 0; }
+
+/* S13.3 (partial): overview tiles and decisions. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.8rem; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 0.9rem; display: flex; flex-direction: column; gap: 0.2rem; }
+.tile .big { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.decisions { margin: 0; padding-left: 1.2rem; }
