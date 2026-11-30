@@ -363,8 +363,8 @@ async fn with_slis() -> Fx {
     f
 }
 
-/// A world with the three SLIs approved and an SLO at 99% on each.
-async fn with_slos() -> Fx {
+/// A world with the three SLIs approved and no SLO.
+async fn with_approved() -> Fx {
     let f = with_slis().await;
     let (s, v) = call(
         &f.app,
@@ -374,6 +374,12 @@ async fn with_slos() -> Fx {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{v}");
+    f
+}
+
+/// A world with the three SLIs approved and an SLO at 99% on each.
+async fn with_slos() -> Fx {
+    let f = with_approved().await;
     for sli in [LAT, AVAIL, COMP] {
         let (s, v) = call(
             &f.app,
@@ -443,7 +449,7 @@ fn status<'a>(d: &'a Value, sli_slo: &str) -> &'a Value {
 
 #[tokio::test]
 async fn the_dashboard_has_the_journey_the_service_view_and_a_marker_where_each_sli_is_measured() {
-    let f = with_slis().await;
+    let f = with_approved().await;
     let d = f.dashboard().await;
     assert_eq!(d["journey"]["journey"]["name"], "Buy");
     assert!(!d["journey"]["steps"].as_array().unwrap().is_empty());
@@ -606,6 +612,14 @@ async fn a_dropped_sli_has_no_marker() {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = call(
+        &f.app,
+        "POST",
+        &uri(&f, "stages/sli/approve"),
+        Some(json!({"approver_name": "Sam", "approver_role": "sre", "comment": "ok"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
     let d = f.dashboard().await;
     assert_eq!(d["markers"].as_array().unwrap().len(), 2);
     assert!(
@@ -680,7 +694,7 @@ async fn the_trail_runs_from_the_sli_to_its_slo_failure_modes_and_evidence() {
 
 #[tokio::test]
 async fn before_an_slo_is_agreed_the_trail_has_none_and_a_bad_id_is_not_found() {
-    let f = with_slis().await;
+    let f = with_approved().await;
     let (s, t) = call(
         &f.app,
         "GET",
@@ -701,4 +715,69 @@ async fn before_an_slo_is_agreed_the_trail_has_none_and_a_bad_id_is_not_found() 
         .await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{bad}");
     }
+}
+
+#[tokio::test]
+async fn a_proposed_sli_is_neither_a_marker_nor_traceable_until_it_is_verified_or_approved() {
+    let f = with_slis().await;
+    let d = f.dashboard().await;
+    assert_eq!(
+        d["markers"],
+        json!([]),
+        "R4: only verified or approved facts are shown"
+    );
+    let (s, _) = call(
+        &f.app,
+        "GET",
+        &uri(&f, &format!("slis/{LAT}/evidence-trail")),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_marker_without_an_slo_is_no_data_even_when_its_sli_has_simulated_buckets() {
+    let f = with_approved().await;
+    f.simulation(LAT, "sim1");
+    f.buckets(LAT, "sim1", "synthetic", &[(600, 100, 100)]);
+    let d = f.dashboard().await;
+    assert_eq!(marker(&d, LAT)["state"], "no_data");
+    assert!(marker(&d, LAT)["slo_id"].is_null());
+    assert_eq!(d["slo_status"], json!([]));
+}
+
+#[tokio::test]
+async fn imported_telemetry_alone_is_enough_and_is_labelled_observed() {
+    let f = with_slos().await;
+    f.buckets(LAT, "telemetry", "observed", &[(600, 100, 100)]);
+    let d = f.dashboard().await;
+    let s = status(&d, &LAT.replacen("sli:", "slo:", 1));
+    assert_eq!(s["origin"], "observed");
+    assert_eq!(marker(&d, LAT)["state"], "healthy");
+    assert_eq!(d["contains_synthetic_data"], false);
+}
+
+#[tokio::test]
+async fn a_rejected_failure_mode_or_slo_is_left_out_of_the_trail() {
+    use graph::FactKey;
+    let f = with_slos().await;
+    let g = f.ws.project_graph(&f.project).unwrap();
+    g.set_status(&FactKey::Node(Id::new(FM_CRASH).unwrap()), Status::Rejected)
+        .unwrap();
+    g.set_status(
+        &FactKey::Node(Id::new(LAT.replacen("sli:", "slo:", 1)).unwrap()),
+        Status::Rejected,
+    )
+    .unwrap();
+    let (s, t) = call(
+        &f.app,
+        "GET",
+        &uri(&f, &format!("slis/{LAT}/evidence-trail")),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    assert_eq!(t["failure_modes"], json!([]));
+    assert!(t["slo"].is_null());
 }

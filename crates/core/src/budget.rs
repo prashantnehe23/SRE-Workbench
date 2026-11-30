@@ -165,6 +165,17 @@ pub fn state(target: Target, window: Counts, recent: Counts) -> BudgetState {
     }
 }
 
+/// When the budget runs out, in unix milliseconds, if it is being spent: `now` is unix seconds.
+/// `None` for no data, an already spent budget, or a recent burn rate of zero.
+pub fn exhaustion_at_ms(now: i64, t: TimeToExhaustion) -> Option<i64> {
+    match t {
+        TimeToExhaustion::Minutes(m) if m.is_finite() && m >= 0.0 => {
+            Some((now as f64 * 1000.0 + m * 60_000.0) as i64)
+        }
+        _ => None,
+    }
+}
+
 /// Bad events still allowed in the window at its volume: negative when overspent. `None` when the
 /// window has no valid events. Rounded to a whole event.
 pub fn budget_remaining_events(target: Target, c: Counts) -> Option<i64> {

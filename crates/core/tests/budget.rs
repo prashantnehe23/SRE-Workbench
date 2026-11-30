@@ -303,3 +303,20 @@ mod dashboard_state {
         assert_eq!(recent_counts(b, now, RECENT_MINUTES), counts(6, 8));
     }
 }
+
+#[test]
+fn exhaustion_time_is_now_plus_the_minutes_and_absent_otherwise() {
+    use sre_core::budget::exhaustion_at_ms;
+    assert_eq!(
+        exhaustion_at_ms(1_000, TimeToExhaustion::Minutes(2.0)),
+        Some(1_000_000 + 120_000)
+    );
+    for t in [
+        TimeToExhaustion::NoData,
+        TimeToExhaustion::Already,
+        TimeToExhaustion::Never,
+        TimeToExhaustion::Minutes(f64::INFINITY),
+    ] {
+        assert_eq!(exhaustion_at_ms(1_000, t), None, "{t:?}");
+    }
+}

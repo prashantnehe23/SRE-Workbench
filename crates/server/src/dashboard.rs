@@ -56,8 +56,15 @@ fn name_of(body: &Value, id: &str) -> String {
     body["name"].as_str().unwrap_or(id).to_owned()
 }
 
+/// Not rejected: enough for a citation or a link a person can follow.
 fn live(status: Status) -> bool {
     status != Status::Rejected
+}
+
+/// Verified or approved: what a later stage may rest on (R4). Only these are shown as measurement
+/// points or traced, so a proposed SLI never looks like an agreed one.
+fn usable(status: Status) -> bool {
+    matches!(status, Status::Verified | Status::Approved)
 }
 
 /// The SLIs that have a MEASURED_AT edge to a component, with that component.
@@ -65,7 +72,7 @@ fn measured(
     graph: &dyn GraphStore,
 ) -> Result<Vec<(graph::NodeRecord, graph::NodeRecord)>, Failure> {
     let mut slis = Vec::new();
-    for st in [Status::Proposed, Status::Verified, Status::Approved] {
+    for st in [Status::Verified, Status::Approved] {
         for f in graph.list_by_status(st).map_err(internal)? {
             if let StoredFact::Node(n) = f
                 && n.kind == NodeKind::Sli
@@ -82,7 +89,10 @@ fn measured(
             .neighbours(&sli.id, Direction::Outgoing, Some(EdgeKind::MeasuredAt))
             .map_err(internal)?
         {
-            if live(nb.edge.status) && live(nb.node.status) && nb.node.kind == NodeKind::Component {
+            if usable(nb.edge.status)
+                && usable(nb.node.status)
+                && nb.node.kind == NodeKind::Component
+            {
                 comp = Some(nb.node);
                 break;
             }
@@ -151,7 +161,7 @@ pub async fn evidence_trail(
         let sli = graph
             .get_node(&id)
             .map_err(internal)?
-            .filter(|n| n.kind == NodeKind::Sli && live(n.status))
+            .filter(|n| n.kind == NodeKind::Sli && usable(n.status))
             .ok_or_else(none)?;
         let mut evidence_ids: BTreeSet<String> = BTreeSet::new();
         let cite = |ids: &mut BTreeSet<String>, n: &graph::NodeRecord| {
@@ -166,7 +176,7 @@ pub async fn evidence_trail(
             .neighbours(&id, Direction::Incoming, Some(EdgeKind::Targets))
             .map_err(internal)?
         {
-            if nb.node.kind == NodeKind::Slo && live(nb.edge.status) && live(nb.node.status) {
+            if nb.node.kind == NodeKind::Slo && usable(nb.edge.status) && usable(nb.node.status) {
                 slo = Some(nb.node);
                 break;
             }
@@ -176,7 +186,9 @@ pub async fn evidence_trail(
             .neighbours(&id, Direction::Outgoing, Some(EdgeKind::Detects))
             .map_err(internal)?
         {
-            if nb.node.kind == NodeKind::FailureMode && live(nb.edge.status) && live(nb.node.status)
+            if nb.node.kind == NodeKind::FailureMode
+                && usable(nb.edge.status)
+                && usable(nb.node.status)
             {
                 cite(&mut evidence_ids, &nb.node);
                 for s in graph

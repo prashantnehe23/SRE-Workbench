@@ -10,8 +10,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sre_core::Target;
 use sre_core::budget::{
-    BudgetState, Counts, RECENT_MINUTES, TimeToExhaustion, WINDOW_SECONDS, budget_remaining,
-    budget_remaining_events, burn_rate, compliance, recent_counts, state, time_to_exhaustion,
+    BudgetState, Counts, RECENT_MINUTES, WINDOW_SECONDS, budget_remaining, budget_remaining_events,
+    burn_rate, compliance, exhaustion_at_ms, recent_counts, state, time_to_exhaustion,
     window_counts,
 };
 
@@ -103,12 +103,7 @@ pub fn status_of(
     let window: Counts = window_counts(rows.iter().copied(), now);
     let recent = recent_counts(rows.iter().copied(), now, RECENT_MINUTES);
     let st = state(target, window, recent);
-    let exhaustion = match time_to_exhaustion(target, window, recent) {
-        TimeToExhaustion::Minutes(m) if m.is_finite() => {
-            Some((now as f64 * 1000.0 + m * 60_000.0) as i64)
-        }
-        _ => None,
-    };
+    let exhaustion = exhaustion_at_ms(now, time_to_exhaustion(target, window, recent));
     Ok(Status {
         slo_id: slo_id.clone(),
         sli_id: record.sli_id.clone(),
