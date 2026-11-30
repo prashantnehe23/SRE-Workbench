@@ -16,6 +16,7 @@ pub mod service_view;
 pub mod settings;
 pub mod skills;
 pub mod sli;
+pub mod slo;
 pub mod slo_options;
 pub mod stage;
 pub mod store;

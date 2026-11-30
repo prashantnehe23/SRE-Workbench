@@ -27,7 +27,7 @@ async fn send(
     (status, headers, json)
 }
 
-const API: &str = "/api/projects/p1/slos";
+const API: &str = "/api/projects";
 
 #[tokio::test]
 async fn loopback_host_names_are_accepted() {
@@ -40,11 +40,7 @@ async fn loopback_host_names_are_accepted() {
         "[::1]",
     ] {
         let (status, _, _) = send("GET", API, &[("host", host)]).await;
-        assert_eq!(
-            status,
-            StatusCode::NOT_IMPLEMENTED,
-            "Host {host} was refused"
-        );
+        assert_eq!(status, StatusCode::OK, "Host {host} was refused");
     }
 }
 
@@ -72,13 +68,13 @@ async fn other_host_names_are_refused_on_api_and_ui_paths() {
 #[tokio::test]
 async fn requests_without_a_host_header_are_not_browser_requests_and_are_allowed() {
     let (status, _, _) = send("GET", API, &[]).await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]
 async fn cross_origin_requests_are_refused_even_without_a_preflight() {
     // A bodiless POST is a "simple" request: the browser sends it without asking first.
-    let start = "/api/projects/p1/slos";
+    let start = "/api/projects";
     for origin in [
         "https://evil.example",
         "http://localhost:3000",
@@ -98,7 +94,7 @@ async fn cross_origin_requests_are_refused_even_without_a_preflight() {
 
 #[tokio::test]
 async fn the_ui_origin_itself_is_accepted() {
-    let start = "/api/projects/p1/slos";
+    let start = "/api/projects";
     for (host, origin) in [
         ("127.0.0.1:7878", "http://127.0.0.1:7878"),
         ("localhost:7878", "http://localhost:7878"),
@@ -107,7 +103,7 @@ async fn the_ui_origin_itself_is_accepted() {
         let (status, _, _) = send("POST", start, &[("host", host), ("origin", origin)]).await;
         assert_eq!(
             status,
-            StatusCode::NOT_IMPLEMENTED,
+            StatusCode::BAD_REQUEST,
             "Origin {origin} with Host {host}"
         );
     }
@@ -187,7 +183,7 @@ async fn more_than_one_host_or_origin_header_is_refused() {
 
     let two_origins = Request::builder()
         .method("POST")
-        .uri("/api/projects/p1/slos")
+        .uri("/api/projects")
         .header("host", "127.0.0.1:7878")
         .header("origin", "http://127.0.0.1:7878")
         .header("origin", "https://evil.example")
@@ -207,14 +203,8 @@ async fn an_absolute_form_or_http2_authority_is_checked_like_a_host_header() {
     for (uri, expected) in [
         ("http://evil.example/api/projects", StatusCode::FORBIDDEN),
         ("http://evil.example:7878/", StatusCode::FORBIDDEN),
-        (
-            "http://127.0.0.1:7878/api/projects/p1/slos",
-            StatusCode::NOT_IMPLEMENTED,
-        ),
-        (
-            "http://localhost/api/projects/p1/slos",
-            StatusCode::NOT_IMPLEMENTED,
-        ),
+        ("http://127.0.0.1:7878/api/projects", StatusCode::OK),
+        ("http://localhost/api/projects", StatusCode::OK),
     ] {
         let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
         let (status, json) = send_request(req).await;
@@ -226,7 +216,7 @@ async fn an_absolute_form_or_http2_authority_is_checked_like_a_host_header() {
     // The authority also stands in for a missing Host when an Origin is compared with it.
     let req = Request::builder()
         .method("POST")
-        .uri("http://127.0.0.1:7878/api/projects/p1/slos")
+        .uri("http://127.0.0.1:7878/api/projects")
         .header("origin", "http://127.0.0.1:9999")
         .body(Body::empty())
         .unwrap();

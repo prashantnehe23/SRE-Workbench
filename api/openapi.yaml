@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.6.0
+  version: 0.6.1
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -1044,8 +1044,8 @@ paths:
     get:
       operationId: listSlos
       summary: Agreed SLOs
+      description: The project's agreed SLOs, oldest first. A project with none (or with no run yet) answers an empty list.
       tags: [slos]
-      x-status: contract-only
       responses:
         "200":
           description: The SLOs.
@@ -1058,10 +1058,15 @@ paths:
       operationId: createSlo
       summary: Record an agreed SLO with who agreed it
       description: |
-        Requires an approved SLI (409 `sli_not_approved`) and at least one named approver
-        (422 `approver_required`). The window is always 30 days rolling (R7).
+        Requires an approved SLI (409 `sli_not_approved`) and at least one named approver, each with
+        a name and a role of sre, development or business (422 `approver_required`). An SLI has one
+        agreement (a second is 409 `conflict`). The window is always 30 days rolling (R7) and cannot be
+        chosen: any `window` or `window_days` field is refused (400). The SLO is a fact a person made
+        (`human`, certain, `approved`) with a TARGETS edge to its SLI, and its `origin` says what
+        backs it: `synthetic` (a baseline, or nothing real yet), `observed` (imported spans) or
+        `mixed` (both) (R8). Names are trimmed, redacted and capped at 100 characters; the same
+        person in the same role is recorded once.
       tags: [slos]
-      x-status: contract-only
       requestBody:
         required: true
         content:
@@ -1078,6 +1083,8 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SloView"}
               example: *slo-view
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
@@ -1088,7 +1095,6 @@ paths:
       operationId: getSlo
       summary: One SLO
       tags: [slos]
-      x-status: contract-only
       responses:
         "200":
           description: The SLO.
@@ -1096,6 +1102,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SloView"}
               example: *slo-view
+        "404": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
     patch:
       operationId: updateSlo

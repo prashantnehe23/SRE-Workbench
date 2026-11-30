@@ -710,13 +710,22 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Agreed SLOs */
+        /**
+         * Agreed SLOs
+         * @description The project's agreed SLOs, oldest first. A project with none (or with no run yet) answers an empty list.
+         */
         get: operations["listSlos"];
         put?: never;
         /**
          * Record an agreed SLO with who agreed it
-         * @description Requires an approved SLI (409 `sli_not_approved`) and at least one named approver
-         *     (422 `approver_required`). The window is always 30 days rolling (R7).
+         * @description Requires an approved SLI (409 `sli_not_approved`) and at least one named approver, each with
+         *     a name and a role of sre, development or business (422 `approver_required`). An SLI has one
+         *     agreement (a second is 409 `conflict`). The window is always 30 days rolling (R7) and cannot be
+         *     chosen: any `window` or `window_days` field is refused (400). The SLO is a fact a person made
+         *     (`human`, certain, `approved`) with a TARGETS edge to its SLI, and its `origin` says what
+         *     backs it: `synthetic` (a baseline, or nothing real yet), `observed` (imported spans) or
+         *     `mixed` (both) (R8). Names are trimmed, redacted and capped at 100 characters; the same
+         *     person in the same role is recorded once.
          */
         post: operations["createSlo"];
         delete?: never;
@@ -4375,6 +4384,8 @@ export interface operations {
                     "application/json": components["schemas"]["SloView"];
                 };
             };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
             default: components["responses"]["Error"];
@@ -4431,6 +4442,7 @@ export interface operations {
                     "application/json": components["schemas"]["SloView"];
                 };
             };
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

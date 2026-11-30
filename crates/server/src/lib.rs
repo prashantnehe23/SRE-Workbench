@@ -20,6 +20,7 @@ mod settings_http;
 mod simulations;
 mod slis;
 mod slo_options;
+mod slos;
 mod stages;
 mod topology;
 pub mod ui;
@@ -200,6 +201,9 @@ pub fn app_with_shared(
             "getServiceView" => router.on(method, service_view::get),
             "overrideServiceLabel" => router.on(method, service_view::override_label),
             "listStages" => router.on(method, stages::list),
+            "createSlo" => router.on(method, slos::create),
+            "listSlos" => router.on(method, slos::list),
+            "getSlo" => router.on(method, slos::get),
             "listProviders" => router.on(method, settings_http::providers),
             "getModelCatalogue" => router.on(method, settings_http::catalogue),
             "putProviderKey" => router.on(method, settings_http::put_key),
