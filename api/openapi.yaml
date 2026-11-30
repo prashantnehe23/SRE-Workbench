@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.11.0
+  version: 0.12.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -907,6 +907,31 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
+  /api/projects/{projectId}/slis/{sliId}/slo-target:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SliId"}]
+    get:
+      operationId: evaluateSloTarget
+      summary: What any target would have meant against the baseline (S13.9)
+      description: |
+        For the fine-tune control: any target from 0.98 to 0.9999, evaluated by `core` (R13) against
+        the SLI's baseline, found as `getSloOptions` finds it. 400 for a target out of range; 409 when
+        the SLI is not approved or has no finished baseline.
+      tags: [slo]
+      parameters:
+        - {name: target, in: query, required: true, schema: {type: number, minimum: 0.98, maximum: 0.9999}}
+        - {name: simulation_id, in: query, required: false, schema: {type: string}}
+      responses:
+        "200":
+          description: The figures for that target.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TargetFigures"}
+              example: {target: 0.9925, budget_events: 150, budget_minutes: 324.0, baseline_ratio: 0.996, baseline_met: true, consumed: 0.53, simulation_id: sim1}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
   /api/projects/{projectId}/slis/{sliId}/slo-options:
     parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SliId"}]
     get:
@@ -1694,6 +1719,18 @@ components:
         entry_point: {type: string, minLength: 1}
 
     # ---- Stages and graph
+    TargetFigures:
+      type: object
+      additionalProperties: false
+      required: [target, budget_events, budget_minutes, baseline_ratio, baseline_met, consumed, simulation_id]
+      properties:
+        target: {type: number}
+        budget_events: {type: integer, minimum: 0}
+        budget_minutes: {type: number}
+        baseline_ratio: {type: number}
+        baseline_met: {type: boolean}
+        consumed: {type: number, description: Share of the budget the baseline would have used; above 1 means exhausted.}
+        simulation_id: {type: string}
     ServiceMap:
       type: object
       additionalProperties: false

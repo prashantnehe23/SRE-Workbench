@@ -303,3 +303,12 @@ tr.fact[data-trust="proposed"] > td:not(.computed-cell) { background: var(--ai-s
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 button.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; text-decoration: underline; }
 .note-ai { border-left: 3px dashed var(--ai); padding-left: 0.6rem; }
+
+/* S13.11 (partial): the copilot panel. */
+.btn-ai { border-color: var(--ai); color: var(--ai); background: var(--ai-soft); }
+.copilot { position: fixed; top: 0; right: 0; bottom: 0; width: min(340px, 92vw); z-index: 15; background: var(--surface); border-left: 1px solid var(--line); padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; overflow: auto; }
+.copilot-head { display: flex; align-items: center; justify-content: space-between; }
+.copilot-head h3, .copilot h4 { margin: 0; }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.chip { border: 1px solid var(--line-strong); border-radius: 14px; padding: 0.2rem 0.6rem; font-size: 0.82rem; color: var(--text-2); }
+.copilot label { display: flex; flex-direction: column; gap: 0.3rem; }

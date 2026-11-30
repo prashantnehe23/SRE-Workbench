@@ -19,6 +19,7 @@ import {
   roleLabel,
 } from "./model";
 import { Computed, ComputedNote, FactBadges, factFrame } from "../trust/Trust";
+import { FineTune } from "./FineTune";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -534,6 +535,13 @@ function Options({
           />
         ))}
       </div>
+      <FineTune
+        api={api}
+        projectId={projectId}
+        sliId={sliId}
+        simulationId={value.simulation_id}
+        start={value.options.find((o) => o.name === "balanced")?.target ?? 0.99}
+      />
       {!agreement && option && (
         <AgreementForm
           key={option.name}

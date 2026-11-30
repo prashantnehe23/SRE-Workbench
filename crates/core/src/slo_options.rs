@@ -104,3 +104,27 @@ pub fn propose(baseline: Counts) -> Option<[SloOption; 3]> {
         build(OptionName::Ambitious, a)?,
     ])
 }
+
+/// What one chosen target would have meant for the baseline (S13.9's fine-tune control): the same
+/// figures as an option, for any target. `None` when the baseline has no valid events.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TargetFigures {
+    pub target: Target,
+    pub budget_events: u64,
+    pub budget_minutes: f64,
+    pub baseline_ratio: f64,
+    pub baseline_met: bool,
+    pub consumed: f64,
+}
+
+pub fn evaluate(target: Target, baseline: Counts) -> Option<TargetFigures> {
+    let ratio = compliance(baseline)?;
+    Some(TargetFigures {
+        target,
+        budget_events: budget_events(target, baseline.valid)?.round() as u64,
+        budget_minutes: budget_minutes(target),
+        baseline_ratio: ratio,
+        baseline_met: ratio + EPSILON >= target.get(),
+        consumed: budget_consumed(target, baseline)?,
+    })
+}

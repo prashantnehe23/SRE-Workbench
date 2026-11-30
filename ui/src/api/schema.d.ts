@@ -578,6 +578,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/slis/{sliId}/slo-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sliId: components["parameters"]["SliId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What any target would have meant against the baseline (S13.9)
+         * @description For the fine-tune control: any target from 0.98 to 0.9999, evaluated by `core` (R13) against
+         *     the SLI's baseline, found as `getSloOptions` finds it. 400 for a target out of range; 409 when
+         *     the SLI is not approved or has no finished baseline.
+         */
+        get: operations["evaluateSloTarget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{projectId}/slis/{sliId}/slo-options": {
         parameters: {
             query?: never;
@@ -1320,6 +1345,16 @@ export interface components {
             description: string;
             business_impact: string;
             entry_point: string;
+        };
+        TargetFigures: {
+            target: number;
+            budget_events: number;
+            budget_minutes: number;
+            baseline_ratio: number;
+            baseline_met: boolean;
+            /** @description Share of the budget the baseline would have used; above 1 means exhausted. */
+            consumed: number;
+            simulation_id: string;
         };
         ServiceMap: {
             /** @enum {string} */
@@ -4217,6 +4252,47 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    evaluateSloTarget: {
+        parameters: {
+            query: {
+                target: number;
+                simulation_id?: string;
+            };
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sliId: components["parameters"]["SliId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The figures for that target. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "target": 0.9925,
+                     *       "budget_events": 150,
+                     *       "budget_minutes": 324,
+                     *       "baseline_ratio": 0.996,
+                     *       "baseline_met": true,
+                     *       "consumed": 0.53,
+                     *       "simulation_id": "sim1"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TargetFigures"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

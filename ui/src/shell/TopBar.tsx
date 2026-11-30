@@ -60,6 +60,8 @@ export function TopBar({
   selected,
   stages,
   newProject,
+  copilotOpen,
+  onCopilot,
 }: {
   api: ApiClient;
   route: Route;
@@ -68,6 +70,8 @@ export function TopBar({
   selected: Project | undefined;
   stages: Load<StageState[]>;
   newProject: ReactNode;
+  copilotOpen?: boolean;
+  onCopilot?: () => void;
 }) {
   const overview: Route = { projectId: route.projectId, stage: null };
   // Gates waiting for a person (S13.3 widens this to every decision on the overview).
@@ -107,6 +111,11 @@ export function TopBar({
         </label>
       </div>
       <div className="top-right">
+        {onCopilot && (
+          <button type="button" className="btn btn-ai" aria-pressed={!!copilotOpen} onClick={onCopilot}>
+            Copilot
+          </button>
+        )}
         <SyntheticIndicator active={selected?.contains_synthetic_data} />
         {newProject}
         {route.projectId && (

@@ -206,6 +206,7 @@ pub fn app_with_shared(
             "listStages" => router.on(method, stages::list),
             "listSteps" => router.on(method, steps::list),
             "getServiceMap" => router.on(method, service_map::get),
+            "evaluateSloTarget" => router.on(method, slo_options::evaluate_target),
             "approveStep" => router.on(method, steps::approve),
             "createSlo" => router.on(method, slos::create),
             "listSlos" => router.on(method, slos::list),

@@ -18,6 +18,7 @@ import { type GateView, STEPS, stepOf } from "./shell/steps";
 import { StepStrip, currentStep } from "./shell/StepStrip";
 import { GateCard, type GatedStep } from "./shell/GateCard";
 import { RunStage } from "./stages/RunStage";
+import { Copilot } from "./shell/Copilot";
 import { IngestScreen } from "./ingest/IngestScreen";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
@@ -299,6 +300,7 @@ export default function App() {
     async () => (await ok(api.GET("/api/projects"))).projects,
   );
   const [stagesVersion, setStagesVersion] = useState(0);
+  const [copilot, setCopilot] = useState(false);
   const stages = useLoad<StageState[]>(
     `${route.projectId}:${stagesVersion}`,
     async () =>
@@ -365,6 +367,8 @@ export default function App() {
         projects={list}
         selected={selected}
         stages={stages}
+        copilotOpen={copilot}
+        onCopilot={() => setCopilot((v) => !v)}
         newProject={
           <NewProject
             api={api}
@@ -514,6 +518,7 @@ export default function App() {
           )}
         </div>
       </main>
+      {copilot && <Copilot stage={route.stage} onClose={() => setCopilot(false)} />}
     </div>
   );
 }
