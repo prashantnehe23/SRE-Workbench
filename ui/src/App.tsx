@@ -17,6 +17,7 @@ import { TopBar } from "./shell/TopBar";
 import { type GateView, STEPS, stepOf } from "./shell/steps";
 import { StepStrip, currentStep } from "./shell/StepStrip";
 import { GateCard, type GatedStep } from "./shell/GateCard";
+import { RunStage } from "./stages/RunStage";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
@@ -446,9 +447,29 @@ export default function App() {
               onChanged={() => setStagesVersion((v) => v + 1)}
             />
           ) : route.stage === "topology" && route.projectId ? (
-            <TopologyView api={api} projectId={route.projectId} />
+            <>
+              <RunStage
+                api={api}
+                projectId={route.projectId}
+                stage="topology"
+                label="topology"
+                status={stages.state === "ready" ? stages.value.find((s) => s.stage === "topology")?.status : undefined}
+                onDone={() => setStagesVersion((v) => v + 1)}
+              />
+              <TopologyView key={stagesVersion} api={api} projectId={route.projectId} />
+            </>
           ) : route.stage === "code" && route.projectId ? (
+            <>
+            <RunStage
+              api={api}
+              projectId={route.projectId}
+              stage="code"
+              label="code"
+              status={stages.state === "ready" ? stages.value.find((s) => s.stage === "code")?.status : undefined}
+              onDone={() => setStagesVersion((v) => v + 1)}
+            />
             <ComponentsView
+              key={stagesVersion}
               api={api}
               projectId={route.projectId}
               selected={route.component ?? null}
@@ -459,6 +480,7 @@ export default function App() {
                   "awaiting_approval"
               }
             />
+            </>
           ) : route.stage === "dashboard" && route.projectId ? (
             <DashboardScreen api={api} projectId={route.projectId} />
           ) : route.view === "ingest" && route.projectId ? (

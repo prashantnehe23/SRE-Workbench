@@ -515,7 +515,8 @@ async fn stage_two_cannot_start_until_the_journey_is_approved() {
         call(&f.app, "POST", &start, None).await.0,
         StatusCode::CONFLICT
     );
-    // Approved: the gate opens (running a stage over HTTP is not built, so 501, not 409).
+    // Approved: the gate opens. The topology stage now runs over HTTP; with no traces and no
+    // repository configured it has nothing to read, which is a 409 that says so (not `stage_blocked`).
     call(
         &f.app,
         "POST",
@@ -526,7 +527,7 @@ async fn stage_two_cannot_start_until_the_journey_is_approved() {
     let (s, e) = call(&f.app, "POST", &start, None).await;
     assert_eq!(
         (s, e["code"].as_str()),
-        (StatusCode::NOT_IMPLEMENTED, Some("not_implemented"))
+        (StatusCode::CONFLICT, Some("nothing_to_read"))
     );
     // The stage after it is still blocked.
     let (s, _) = call(

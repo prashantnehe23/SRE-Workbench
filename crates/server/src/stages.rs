@@ -91,8 +91,7 @@ fn decide_blocking(
 }
 
 /// `startStage`: the gate is real (R4): a stage whose predecessor is not approved is a 409
-/// `stage_blocked`. Running a stage over HTTP is not built yet, so a stage that is allowed to start
-/// is answered 501, after the gate has said yes.
+/// `stage_blocked`. Topology, code, service view, FMEA and SLI run here; the others answer 501.
 pub async fn start(
     State(workspace): State<Arc<dyn Workspace>>,
     Path((project_id, stage)): Path<(String, String)>,
@@ -137,6 +136,12 @@ pub async fn start(
                 .status(&run_id, stage)
                 .map_err(|_| Box::new(ApiError::internal()))?;
             return Ok(state_json(&run_id, &state));
+        }
+        if stage == sre_core::Stage::Topology {
+            return start_topology(workspace.as_ref(), &project_id, &gate, &run_id, now);
+        }
+        if stage == sre_core::Stage::Code {
+            return start_code(workspace.as_ref(), &project_id, &gate, &run_id, now);
         }
         if stage == sre_core::Stage::Fmea {
             return start_fmea(workspace.as_ref(), &project_id, &gate, &run_id, now);
@@ -397,4 +402,158 @@ pub async fn list(
         Ok(Err(e)) => (*e).into_response(),
         Err(_) => ApiError::internal().into_response(),
     }
+}
+
+// ---- Topology and code from the UI (owner request, 30 Nov 2026) -------------------------------
+//
+// The demo build reads one local checkout (`WORKBENCH_REPO`) and, if no spans are stored yet, one
+// OTLP JSON file of recorded traces (`WORKBENCH_TRACES`); spans sent to the OTLP receiver count too.
+// TRADEOFF (PROGRESS): how a project registers its repository and traces is X1's design.
+
+fn stage_failed(what: &str, e: impl std::fmt::Display) -> Box<ApiError> {
+    Box::new(ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "stage_failed",
+        format!("{what}: {e}"),
+        Value::Null,
+    ))
+}
+
+/// The compose files at the top of the checkout.
+fn compose_files(
+    repo: &std::path::Path,
+) -> Result<Vec<ingest::manifest::ComposeFile>, Box<ApiError>> {
+    let mut out = Vec::new();
+    for name in [
+        "compose.yaml",
+        "compose.full.yaml",
+        "docker-compose.yml",
+        "docker-compose.yaml",
+    ] {
+        let path = repo.join(name);
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            out.push(
+                ingest::manifest::parse_compose(&text, name)
+                    .map_err(|e| stage_failed(&format!("read {name}"), e))?,
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// The `.proto` files in the checkout's `pb`, `proto` or `protos` folder.
+fn proto_files(repo: &std::path::Path) -> Result<Vec<ingest::manifest::ProtoFile>, Box<ApiError>> {
+    let mut out = Vec::new();
+    for dir in ["pb", "proto", "protos"] {
+        let Ok(entries) = std::fs::read_dir(repo.join(dir)) else {
+            continue;
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".proto"))
+            .collect();
+        names.sort();
+        for name in names {
+            let rel = format!("{dir}/{name}");
+            if let Ok(text) = std::fs::read_to_string(repo.join(&rel)) {
+                out.push(
+                    ingest::manifest::parse_proto(&text, &rel)
+                        .map_err(|e| stage_failed(&format!("read {rel}"), e))?,
+                );
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn start_topology(
+    workspace: &dyn Workspace,
+    project_id: &str,
+    gate: &pipeline::gate::Gate,
+    run_id: &str,
+    now: i64,
+) -> Result<Value, Box<ApiError>> {
+    let repo = workspace
+        .project_repo(project_id)
+        .map_err(workspace_error)?;
+    let mut sql = workspace
+        .project_spans(project_id)
+        .map_err(workspace_error)?
+        .ok_or_else(|| Box::new(ApiError::internal()))?;
+    let stored: i64 = sql
+        .query_row("SELECT COUNT(*) FROM spans", [], |r| r.get(0))
+        .map_err(|e| stage_failed("count the stored spans", e))?;
+    if stored == 0 {
+        if let Some(file) = std::env::var_os("WORKBENCH_TRACES") {
+            telemetry::import::import_file(&mut sql, std::path::Path::new(&file))
+                .map_err(|e| stage_failed("import WORKBENCH_TRACES", e))?;
+        }
+    }
+    let (compose, protos) = match &repo {
+        Some(r) => (compose_files(r)?, proto_files(r)?),
+        None => (Vec::new(), Vec::new()),
+    };
+    let derived = telemetry::topology::derive(&sql, sre_core::Timestamp(now))
+        .map_err(|e| stage_failed("derive the topology from the spans", e))?;
+    if derived.services.is_empty() && compose.is_empty() && protos.is_empty() {
+        return Err(Box::new(ApiError::conflict(
+            "nothing_to_read",
+            "No traces and no manifests: set WORKBENCH_TRACES to an OTLP JSON file (or send traces to the OTLP receiver) and WORKBENCH_REPO to the local checkout, then restart the server.",
+        )));
+    }
+    let manifests = ingest::manifest::declared(&compose, &protos, sre_core::Timestamp(now));
+    let engine = gate.engine();
+    pipeline::reconcile::run_topology_stage(engine, run_id, project_id, &manifests, &derived, now)
+        .map_err(|e| stage_failed("run the topology stage", e))?;
+    if let Some(r) = &repo {
+        engine
+            .validate_stage(
+                run_id,
+                sre_core::Stage::Topology,
+                &pipeline::validator::GitSource::new(r),
+                now,
+            )
+            .map_err(|e| stage_failed("check the topology's evidence", e))?;
+    }
+    let state = engine
+        .status(run_id, sre_core::Stage::Topology)
+        .map_err(|_| Box::new(ApiError::internal()))?;
+    Ok(state_json(run_id, &state))
+}
+
+fn start_code(
+    workspace: &dyn Workspace,
+    project_id: &str,
+    gate: &pipeline::gate::Gate,
+    run_id: &str,
+    now: i64,
+) -> Result<Value, Box<ApiError>> {
+    let repo = workspace
+        .project_repo(project_id)
+        .map_err(workspace_error)?
+        .ok_or_else(|| {
+            Box::new(ApiError::conflict(
+                "no_repository",
+                "No repository: set WORKBENCH_REPO to the local checkout of the code and restart the server.",
+            ))
+        })?;
+    let compose = compose_files(&repo)?;
+    let scanned =
+        ingest::repo::scan(&repo, &compose).map_err(|e| stage_failed("scan the repository", e))?;
+    let engine = gate.engine();
+    pipeline::code_stage::run_code_stage(engine, run_id, &repo, &scanned, now)
+        .map_err(|e| stage_failed("run the code stage", e))?;
+    engine
+        .validate_stage(
+            run_id,
+            sre_core::Stage::Code,
+            &pipeline::validator::GitSource::new(&repo),
+            now,
+        )
+        .map_err(|e| stage_failed("check the code's evidence", e))?;
+    let state = engine
+        .status(run_id, sre_core::Stage::Code)
+        .map_err(|_| Box::new(ApiError::internal()))?;
+    Ok(state_json(run_id, &state))
 }

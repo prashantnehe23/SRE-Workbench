@@ -444,7 +444,12 @@ impl Workspace for FsWorkspace {
         if !is_safe_id(project_id) || !self.project_exists(project_id)? {
             return Err(WorkspaceError::NoSuchProject(project_id.to_owned()));
         }
-        Ok(Self::lock(&self.repos)?.get(project_id).cloned())
+        // A registered checkout first; else `WORKBENCH_REPO`, the one local checkout the demo build
+        // reads (until X1 designs how a project registers its repository).
+        Ok(Self::lock(&self.repos)?
+            .get(project_id)
+            .cloned()
+            .or_else(|| std::env::var_os("WORKBENCH_REPO").map(PathBuf::from)))
     }
 
     fn project_conflicts(&self, project_id: &str) -> Result<Vec<ConflictRow>, WorkspaceError> {
