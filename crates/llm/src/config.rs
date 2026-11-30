@@ -46,6 +46,15 @@ impl Secret {
         &self.0
     }
 
+    /// A short identifier for this exact key: the first 12 hex digits of its SHA-256. A check
+    /// result stored with it is known to belong to this key and no other, and it reveals nothing
+    /// a person could use as the key.
+    pub fn id(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(self.0.as_bytes());
+        digest.iter().take(6).map(|b| format!("{b:02x}")).collect()
+    }
+
     /// How the key is shown to a person: dots and its last four characters. A key too short to
     /// show any of it safely is shown as dots alone.
     pub fn hint(&self) -> String {

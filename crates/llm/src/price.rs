@@ -43,6 +43,15 @@ impl fmt::Display for PriceError {
 
 impl std::error::Error for PriceError {}
 
+/// One model a person may choose, with its price in USD per million tokens.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CatalogueEntry {
+    pub provider: ProviderId,
+    pub model: String,
+    pub input: f64,
+    pub output: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PriceTable {
     models: HashMap<String, Price>,
@@ -53,12 +62,15 @@ struct File {
     models: HashMap<String, Price>,
 }
 
+fn provider_prefix(provider: ProviderId) -> &'static str {
+    match provider {
+        ProviderId::OpenAi => "openai/",
+        ProviderId::Mistral => "mistral/",
+    }
+}
+
 fn key(provider: ProviderId, model: &str) -> String {
-    let p = match provider {
-        ProviderId::OpenAi => "openai",
-        ProviderId::Mistral => "mistral",
-    };
-    format!("{p}/{model}")
+    format!("{}{model}", provider_prefix(provider))
 }
 
 impl PriceTable {
@@ -86,6 +98,34 @@ impl PriceTable {
     /// The prices shipped in `config/model-prices.json`.
     pub fn bundled() -> Result<Self, PriceError> {
         Self::from_json(BUNDLED)
+    }
+
+    /// Every priced model, by provider (OpenAI first) and then name.
+    pub fn catalogue(&self) -> Vec<CatalogueEntry> {
+        let mut out: Vec<CatalogueEntry> = ProviderId::ALL
+            .into_iter()
+            .flat_map(|provider| {
+                self.models
+                    .iter()
+                    .filter_map(move |(k, p)| {
+                        k.strip_prefix(provider_prefix(provider))
+                            .map(|m| CatalogueEntry {
+                                provider,
+                                model: m.to_owned(),
+                                input: p.input,
+                                output: p.output,
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        out.sort_by(|a, b| (a.provider, &a.model).cmp(&(b.provider, &b.model)));
+        out
+    }
+
+    /// Whether `model` is priced, and so may be chosen and called.
+    pub fn has(&self, provider: ProviderId, model: &str) -> bool {
+        self.models.contains_key(&key(provider, model))
     }
 
     pub fn price(&self, provider: ProviderId, model: &str) -> Result<Price, PriceError> {

@@ -173,3 +173,15 @@ fn with_live_calls_switched_off_a_key_is_never_sent_anywhere_but_loopback() {
     );
     assert_eq!(status, KeyStatus::Unverified);
 }
+
+#[test]
+fn a_key_has_a_short_identifier_that_changes_with_the_key_and_reveals_nothing_of_it() {
+    let a = keys_with("sk-stored-openai-aaaaaaaa");
+    let b = keys_with("sk-stored-openai-bbbbbbbb");
+    let ida = a.key(ProviderId::OpenAi).unwrap().id();
+    assert_eq!(ida.len(), 12);
+    assert_eq!(ida, a.key(ProviderId::OpenAi).unwrap().id(), "stable");
+    assert_ne!(ida, b.key(ProviderId::OpenAi).unwrap().id());
+    assert!(ida.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(!"sk-stored-openai-aaaaaaaa".contains(&ida));
+}
