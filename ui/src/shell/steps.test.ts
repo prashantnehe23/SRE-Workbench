@@ -2,6 +2,7 @@
 // statuses of its stages. Checked over every combination of statuses.
 import { describe, expect, it } from "vitest";
 import type { Stage, StageStatus } from "../api/types";
+import { parseRoute, routePath } from "../router";
 import { STAGE_ORDER } from "../stages";
 import { STEPS, STEP_STATE_TEXT, stepOf, stepState } from "./steps";
 
@@ -64,5 +65,13 @@ describe("a step's state, over every combination of its stages' statuses", () =>
   it("is unknown while any status is unknown", () => {
     expect(stepState(["approved", undefined])).toBeNull();
     expect(stepState([])).toBeNull();
+  });
+});
+
+describe("the Ingest step's path", () => {
+  it("round-trips through the router", () => {
+    const route = parseRoute("/projects/p1/ingest");
+    expect(route).toMatchObject({ projectId: "p1", stage: null, view: "ingest" });
+    expect(routePath(route)).toBe("/projects/p1/ingest");
   });
 });

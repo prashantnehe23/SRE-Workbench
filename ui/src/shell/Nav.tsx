@@ -142,10 +142,13 @@ export function WorkbenchNav({
                     <Icon name={step.id} />
                     <span className="nav-text">
                       <span className="nav-name">{step.label}</span>
-                      {state && (
+                      {state ? (
                         <span className="nav-state" data-state={state}>
                           {STEP_STATE_TEXT[state]}
                         </span>
+                      ) : (
+                        projectId &&
+                        stages.state !== "loading" && <span className="nav-state nav-unknown">Status unavailable</span>
                       )}
                     </span>
                     {step.gate !== null && <span className="gate" aria-label={`gate ${step.gate}`}>G{step.gate}</span>}

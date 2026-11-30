@@ -231,7 +231,7 @@ export function SloStatusPanel({
           })}
         </tbody>
       </table>
-</div>
+      </div>
     </section>
   );
 }

@@ -54,7 +54,7 @@ function Report({ sim, sliName }: { sim: Simulation; sliName: string }) {
           </tr>
         </tbody>
       </table>
-</div>
+      </div>
       {b.threshold_explorer.length > 0 && (
         <>
           <h4>
@@ -84,7 +84,7 @@ function Report({ sim, sliName }: { sim: Simulation; sliName: string }) {
               ))}
             </tbody>
           </table>
-</div>
+          </div>
         </>
       )}
       {b.observed && (

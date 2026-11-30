@@ -351,7 +351,7 @@ function Models({
           ))}
         </tbody>
       </table>
-</div>
+      </div>
       <p>
         <button type="button" onClick={() => void save()}>
           Save models

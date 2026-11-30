@@ -92,6 +92,11 @@ try {
           scroll: document.documentElement.scrollWidth,
           client: document.documentElement.clientWidth,
           direction: s.flexDirection,
+          // Every step still shows its state, and every Operate item still says it is not available.
+          states: [...nav.querySelectorAll('[role="group"] a .nav-state, [role="group"] .nav-off .nav-state')].map(
+            (e) => e.getBoundingClientRect().width > 0 && (e.textContent ?? "").trim().length > 0,
+          ),
+          soon: [...nav.querySelectorAll(".soon")].map((e) => e.getBoundingClientRect().width > 0 && e.textContent === "Not yet available"),
           navWidth: nav.getBoundingClientRect().width,
           // The innermost elements that stick out to the right, to say what to fix.
           wide: [...document.querySelectorAll("body *")]
@@ -104,6 +109,8 @@ try {
       if (phone) {
         if (m.scroll > m.client) failures.push(`${width}px ${path}: the page scrolls sideways (${m.scroll} > ${m.client}): ${m.wide.join(", ")}`);
         if (m.direction !== "row") failures.push(`${width}px ${path}: the menu is not a horizontal strip (${m.direction})`);
+        if (m.states.length < 6 || m.states.includes(false)) failures.push(`${width}px ${path}: a step does not show its state (${m.states})`);
+        if (m.soon.length !== 3 || m.soon.includes(false)) failures.push(`${width}px ${path}: an Operate item is not marked not yet available (${m.soon})`);
       } else if (m.direction !== "column" || m.navWidth > 260) {
         failures.push(`${width}px ${path}: the menu is not a column on the left (${m.direction}, ${m.navWidth}px)`);
       }

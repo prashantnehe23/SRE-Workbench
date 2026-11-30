@@ -400,7 +400,7 @@ function PolicySection({
                 ))}
               </tbody>
             </table>
-</div>
+            </div>
           )}
           <form
             aria-label="Approve the policy"
@@ -484,7 +484,7 @@ function Agreed({ v }: { v: SloView }) {
           ))}
         </tbody>
       </table>
-</div>
+      </div>
     </section>
   );
 }

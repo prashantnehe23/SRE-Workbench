@@ -81,3 +81,20 @@ describe("what is drawn", () => {
     expect(style(drawn(true, false), SYNC, "curve-style")).toBe("bezier");
   });
 });
+
+describe("map colours come from the theme (S13.1)", () => {
+  it("draws a critical service in the theme's critical colour and others in the node colour", () => {
+    const map = { node: "#3b82c4", nodeLine: "#1c4f80", manifest: "#b7a46a", manifestLine: "#7a6a2f", edge: "#7c8794", critical: "#c2410c", measured: "#d9822b", measuredLine: "#8a4b0c", selected: "#0b5cad" };
+    const cy = cytoscape({
+      headless: true,
+      styleEnabled: true,
+      elements: [
+        { group: "nodes", data: { id: "a", label: "a" }, classes: "critical" },
+        { group: "nodes", data: { id: "b", label: "b" }, classes: "not-critical" },
+      ],
+      style: stylesheet({ text: "#111111", background: "#ffffff", ...map }, false),
+    });
+    expect(cy.getElementById("a").style("background-color")).toBe("rgb(194,65,12)");
+    expect(cy.getElementById("b").style("background-color")).toBe("rgb(59,130,196)");
+  });
+});

@@ -101,8 +101,11 @@ describe("stage navigation", () => {
     expect(alert.textContent).toContain("not_found"); // the contract's example error: code and message are shown
     const items = await steps();
     expect(items).toHaveLength(6);
-    // No state is claimed for a step when its stages' statuses are unknown.
-    for (const item of items) expect(item.querySelector("[data-state]")).toBeNull();
+    // No state is claimed for a step when its stages' statuses are unknown, and it says so in words.
+    for (const item of items) {
+      expect(item.querySelector("[data-state]")).toBeNull();
+      expect(item.textContent).toContain("Status unavailable");
+    }
     // R8: the indicator stays on screen when the stage list fails.
     expect(screen.getByTestId("synthetic-indicator")).toBeTruthy();
   });

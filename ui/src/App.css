@@ -8,6 +8,7 @@ a:hover { color: var(--accent-hover); }
 /* Shell (S13.1), as in docs/ux/workbench-redesign.html: top bar across, menu on the left, page. */
 .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); min-height: 100vh; }
 .topbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding: 0.6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand-h { margin: 0; font-size: inherit; }
 .brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 650; font-size: 1rem; color: var(--fg); text-decoration: none; min-width: 11rem; min-height: 44px; }
 .brand-mark { width: 26px; height: 26px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .journey-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; padding: 0.25rem 0.6rem; background: var(--bg); min-width: 0; }
@@ -59,7 +60,12 @@ a.nav-item[aria-current="page"], a.nav-item.on { background: var(--accent-soft);
   .nav { grid-row: 3; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0.4rem 1rem; gap: 0.6rem; }
   .nav ul, .nav-group { flex-direction: row; }
   .nav-group { display: flex; }
-  .nav-group .eyebrow, .nav-state, .gate, .soon { display: none; }
+  .nav-group .eyebrow, .gate { display: none; }
+  /* The state stays: its dot on screen, its words for assistive tech; "not yet available" stays in words. */
+  .nav-state { font-size: 0; gap: 0; }
+  .nav-state::before { width: 8px; height: 8px; }
+  .nav-text { flex-direction: row; align-items: center; gap: 0.4rem; }
+  .soon { margin-top: 0; }
   .nav-item { white-space: nowrap; }
   .nav-sub { margin: 0 !important; border-left: 0; }
   .main { grid-row: 4; }

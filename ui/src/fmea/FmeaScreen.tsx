@@ -255,7 +255,7 @@ function Loaded({
             })}
           </tbody>
         </table>
-</div>
+        </div>
       )}
       {stageStatus === "pending" || stageStatus === "failed" ? (
         <p>

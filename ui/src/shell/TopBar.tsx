@@ -13,6 +13,7 @@ function SyntheticIndicator({ active }: { active: boolean | undefined }) {
   return (
     <span
       data-testid="synthetic-indicator"
+      role="status"
       data-active={active === undefined ? "unknown" : String(active)}
       className={active ? "synthetic synthetic-on" : "synthetic"}
       title="Numbers from simulation are synthetic and are labelled as such everywhere."
@@ -73,6 +74,7 @@ export function TopBar({
   const waiting = stages.state === "ready" ? stages.value.filter((s) => s.status === "awaiting_approval").length : null;
   return (
     <header className="topbar">
+      <h1 className="brand-h">
       <a
         className="brand"
         href={routePath(overview)}
@@ -84,6 +86,7 @@ export function TopBar({
         <Brand />
         SRE Workbench
       </a>
+      </h1>
       <div className="journey-pick">
         <span className="eyebrow">Journey</span>
         {selected ? <JourneyName api={api} projectId={selected.id} /> : <span className="faint">No project</span>}
