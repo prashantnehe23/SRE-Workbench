@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.7.0
+  version: 0.8.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -1188,9 +1188,12 @@ paths:
     get:
       operationId: exportSlo
       summary: Export an SLO as OpenSLO YAML or Prometheus rules (R15)
-      description: Exports of synthetic-only SLOs carry an annotation saying so (R8).
+      description: |
+        OpenSLO v1 documents (the SLO and an alert policy with the three burn-rate conditions) or a
+        Prometheus rule file (recording rules and the three alerts). The queries assume the
+        OpenTelemetry spanmetrics connector. Exports of synthetic-only SLOs carry an annotation
+        saying so (R8). An SLI that cannot be written as such queries answers 409 `not_exportable`.
       tags: [exports]
-      x-status: contract-only
       parameters:
         - name: format
           in: query
@@ -1204,6 +1207,9 @@ paths:
             application/yaml:
               schema: {type: string}
               example: "apiVersion: openslo/v1\n"
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/projects/{projectId}/dashboard:

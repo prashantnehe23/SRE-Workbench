@@ -183,6 +183,33 @@ function AgreementForm({
 }
 
 /** The error budget policy of an agreed SLO: draft it, edit it, and have named people approve it. */
+/** Portable definitions of the agreed SLO (R15). Plain links: the server writes the files. */
+function ExportSection({ projectId, v }: { projectId: string; v: SloView }) {
+  const base = `/api/projects/${encodeURIComponent(projectId)}/slos/${encodeURIComponent(v.slo.id)}/export`;
+  return (
+    <section aria-label="Export">
+      <h3>Use it elsewhere</h3>
+      <p className="muted">
+        Download the agreed SLO with its three burn-rate alerts. The queries
+        assume the OpenTelemetry spanmetrics connector.
+        {v.origin !== "observed" &&
+          " The files say that simulated data backs this target."}
+      </p>
+      <p>
+        <a href={`${base}?format=openslo`} download="slo-openslo.yaml">
+          Download OpenSLO YAML
+        </a>{" "}
+        <a
+          href={`${base}?format=prometheus`}
+          download="slo-prometheus-rules.yaml"
+        >
+          Download Prometheus rules
+        </a>
+      </p>
+    </section>
+  );
+}
+
 function PolicySection({
   api,
   projectId,
@@ -591,6 +618,7 @@ export function SloOptionsScreen({
             v={agreement}
             onChanged={() => setVersion((n) => n + 1)}
           />
+          <ExportSection projectId={projectId} v={agreement} />
         </>
       )}
       {chosen && options.state === "loading" && <p>Working out the options…</p>}

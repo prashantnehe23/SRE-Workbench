@@ -826,7 +826,10 @@ export interface paths {
         };
         /**
          * Export an SLO as OpenSLO YAML or Prometheus rules (R15)
-         * @description Exports of synthetic-only SLOs carry an annotation saying so (R8).
+         * @description OpenSLO v1 documents (the SLO and an alert policy with the three burn-rate conditions) or a
+         *     Prometheus rule file (recording rules and the three alerts). The queries assume the
+         *     OpenTelemetry spanmetrics connector. Exports of synthetic-only SLOs carry an annotation
+         *     saying so (R8). An SLI that cannot be written as such queries answers 409 `not_exportable`.
          */
         get: operations["exportSlo"];
         put?: never;
@@ -4709,6 +4712,9 @@ export interface operations {
                     "application/yaml": string;
                 };
             };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

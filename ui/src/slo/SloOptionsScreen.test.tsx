@@ -654,3 +654,24 @@ describe("Error budget policy", () => {
     ).toBeNull();
   });
 });
+
+describe("Export", () => {
+  it("links to both formats for an agreed SLO and says when simulation backs it", async () => {
+    api((id) => ({ status: 200, body: options({ sli_id: id }) }), {
+      agreements: [agreed()],
+    });
+    render(<App />);
+    const panel = await screen.findByRole("region", { name: "Export" });
+    const open = within(panel).getByRole("link", {
+      name: "Download OpenSLO YAML",
+    });
+    expect(open.getAttribute("href")).toMatch(
+      /^\/api\/projects\/[^/]+\/slos\/[^/]+\/export\?format=openslo$/,
+    );
+    const prom = within(panel).getByRole("link", {
+      name: "Download Prometheus rules",
+    });
+    expect(prom.getAttribute("href")).toMatch(/export\?format=prometheus$/);
+    expect(panel.textContent).toMatch(/simulated data backs this target/);
+  });
+});

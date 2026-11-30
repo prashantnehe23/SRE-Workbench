@@ -1,19 +1,21 @@
 //! The agreement record over HTTP (S9.3): create an SLO from an approved SLI with named approvers,
 //! list the agreed SLOs and read one. The window is not a field: it is always 30 days rolling (R7).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pipeline::gate::Role;
 use pipeline::slo::{
     Approver, NewSlo, SloError, agree, approve_policy, edit_policy, get as get_slo,
-    list as list_slos, origin_for,
+    list as list_slos, origin_for, sli_of,
 };
+use pipeline::slo_export::{self, ExportError, Format};
 use serde_json::{Value, json};
 use sre_core::redact::Redactor;
 use sre_core::{Id, Sli, Target};
@@ -347,4 +349,44 @@ pub async fn approve(
         .map_err(failure)
     })
     .await
+}
+
+/// An SLO as OpenSLO YAML or Prometheus rules (R15).
+pub async fn export(
+    State(ws): State<Arc<dyn Workspace>>,
+    Path((project_id, slo_id)): Path<(String, String)>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let format = match q.get("format").map(String::as_str) {
+        Some("openslo") => Format::OpenSlo,
+        Some("prometheus") => Format::Prometheus,
+        _ => {
+            return (*bad("format", "must be `openslo` or `prometheus`")).into_response();
+        }
+    };
+    let work = move || -> Result<String, Failure> {
+        let (gate, id) = find(&ws, &project_id, &slo_id)?;
+        let record = get_slo(gate.engine(), &project_id, &id)
+            .map_err(failure)?
+            .ok_or_else(|| Box::new(ApiError::not_found(format!("no SLO `{slo_id}`"))))?;
+        let sli = sli_of(gate.engine(), &record).map_err(failure)?;
+        slo_export::export(&record, &sli, format).map_err(|e| {
+            Box::new(match e {
+                ExportError::NotExportable(_) => {
+                    ApiError::conflict("not_exportable", e.to_string())
+                }
+                ExportError::Render(_) => ApiError::internal(),
+            })
+        })
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(text)) => (
+            StatusCode::OK,
+            [(axum::http::header::CONTENT_TYPE, "application/yaml")],
+            text,
+        )
+            .into_response(),
+        Ok(Err(e)) => (*e).into_response(),
+        Err(_) => ApiError::internal().into_response(),
+    }
 }

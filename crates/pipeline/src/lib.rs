@@ -17,6 +17,7 @@ pub mod settings;
 pub mod skills;
 pub mod sli;
 pub mod slo;
+pub mod slo_export;
 pub mod slo_options;
 pub mod slo_policy;
 pub mod stage;

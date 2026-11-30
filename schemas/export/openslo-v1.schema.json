@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenSLO v1 documents the workbench writes (SLO and AlertPolicy)",
+  "description": "Our reading of the OpenSLO v1 specification, limited to the fields the workbench writes. It is not the upstream schema.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "openslo/v1" },
+    "kind": { "enum": ["SLO", "AlertPolicy"] },
+    "metadata": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string" },
+        "annotations": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": { "const": "SLO" },
+        "spec": {
+          "type": "object",
+          "required": ["service", "indicator", "timeWindow", "budgetingMethod", "objectives"],
+          "properties": {
+            "description": { "type": "string" },
+            "service": { "type": "string", "minLength": 1 },
+            "indicator": {
+              "type": "object",
+              "required": ["spec"],
+              "properties": {
+                "spec": {
+                  "type": "object",
+                  "required": ["ratioMetric"],
+                  "properties": {
+                    "ratioMetric": {
+                      "type": "object",
+                      "required": ["counted", "good", "total"],
+                      "properties": {
+                        "counted": { "type": "boolean" },
+                        "good": { "$ref": "#/$defs/metricSource" },
+                        "total": { "$ref": "#/$defs/metricSource" }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "timeWindow": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["duration", "isRolling"],
+                "properties": {
+                  "duration": { "type": "string", "pattern": "^[0-9]+[mhdwMQY]$" },
+                  "isRolling": { "type": "boolean" }
+                }
+              }
+            },
+            "budgetingMethod": { "enum": ["Occurrences", "Timeslices", "RatioTimeslices"] },
+            "objectives": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["target"],
+                "properties": { "target": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 } }
+              }
+            },
+            "alertPolicies": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": { "const": "AlertPolicy" },
+        "spec": {
+          "type": "object",
+          "required": ["conditions"],
+          "properties": {
+            "conditions": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["kind", "metadata", "spec"],
+                "properties": {
+                  "kind": { "const": "AlertCondition" },
+                  "spec": {
+                    "type": "object",
+                    "required": ["severity", "condition"],
+                    "properties": {
+                      "severity": { "type": "string" },
+                      "condition": {
+                        "type": "object",
+                        "required": ["kind", "op", "threshold", "lookbackWindow", "alertAfter"],
+                        "properties": {
+                          "kind": { "const": "burnrate" },
+                          "op": { "enum": ["lt", "lte", "gt", "gte"] },
+                          "threshold": { "type": "number", "exclusiveMinimum": 0 },
+                          "lookbackWindow": { "type": "string", "pattern": "^[0-9]+[smhd]$" },
+                          "alertAfter": { "type": "string", "pattern": "^[0-9]+[smhd]$" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "notificationTargets": { "type": "array" }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "metricSource": {
+      "type": "object",
+      "required": ["metricSource"],
+      "properties": {
+        "metricSource": {
+          "type": "object",
+          "required": ["type", "spec"],
+          "properties": {
+            "type": { "const": "Prometheus" },
+            "spec": { "type": "object", "required": ["query"], "properties": { "query": { "type": "string", "minLength": 1 } } }
+          }
+        }
+      }
+    }
+  }
+}

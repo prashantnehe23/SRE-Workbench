@@ -223,3 +223,13 @@ fn the_burn_rate_alerts_are_the_three_standard_windows_and_each_uses_its_budget_
         assert!((got - want).abs() < 1e-9, "{got} vs {want}");
     }
 }
+
+#[test]
+fn an_alert_fires_at_its_burn_rate_times_the_error_budget() {
+    use sre_core::budget::BURN_ALERTS;
+    let t = Target::new(0.995).unwrap();
+    let want = [0.072, 0.03, 0.005];
+    for (a, w) in BURN_ALERTS.iter().zip(want) {
+        assert!((a.error_ratio_threshold(t) - w).abs() < 1e-12, "{a:?}");
+    }
+}

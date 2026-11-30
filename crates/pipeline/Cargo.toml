@@ -16,6 +16,7 @@ llm = { path = "../llm" }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_yaml_ng = "0.10"
 sim = { path = "../sim" }
 sre-core = { package = "core", path = "../core" }
 telemetry = { path = "../telemetry" }
@@ -24,4 +25,3 @@ telemetry = { path = "../telemetry" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 tempfile = "3"
 jsonschema = { version = "0.63", default-features = false }
-serde_yaml_ng = "0.10"

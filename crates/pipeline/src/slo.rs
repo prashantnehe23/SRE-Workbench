@@ -570,3 +570,14 @@ pub fn approve_policy(
     get(engine, project_id, slo_id)?
         .ok_or_else(|| SloError::Store("it was not found after being approved".into()))
 }
+
+/// The SLI an agreed SLO targets, as a fact body.
+pub fn sli_of(engine: &StageEngine, record: &SloRecord) -> Result<Sli, SloError> {
+    let id = Id::new(&record.sli_id).map_err(|_| SloError::NoSuchSli(record.sli_id.clone()))?;
+    let node = engine
+        .graph()
+        .get_node(&id)
+        .map_err(store)?
+        .ok_or_else(|| SloError::NoSuchSli(record.sli_id.clone()))?;
+    serde_json::from_value(node.body).map_err(store)
+}

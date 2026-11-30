@@ -174,6 +174,12 @@ impl BurnAlert {
     pub fn budget_share(&self) -> f64 {
         self.burn_rate * f64::from(self.long_window_minutes) / WINDOW_MINUTES
     }
+
+    /// The error ratio (bad over valid events) above which this alert fires for `target`: the burn
+    /// rate times the error budget. 14.4x on a 99.5% target fires above 7.2% bad events.
+    pub fn error_ratio_threshold(&self, target: Target) -> f64 {
+        self.burn_rate * error_budget(target)
+    }
 }
 
 /// The three standard alerts (the Google SRE Workbook pattern): 14.4x over 1 hour, 6x over 6 hours,

@@ -206,6 +206,7 @@ pub fn app_with_shared(
             "getSlo" => router.on(method, slos::get),
             "updateSlo" => router.on(method, slos::update),
             "getPolicyDraft" => router.on(method, slos::policy_draft),
+            "exportSlo" => router.on(method, slos::export),
             "approveSloPolicy" => router.on(method, slos::approve),
             "listProviders" => router.on(method, settings_http::providers),
             "getModelCatalogue" => router.on(method, settings_http::catalogue),
