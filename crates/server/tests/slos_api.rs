@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use graph::{EdgeKind, FactKey, GraphStore, NodeKind, NodeRecord};
+use graph::{EdgeKind, NodeKind, NodeRecord};
 use http_body_util::BodyExt;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -373,7 +373,6 @@ async fn the_agreement_is_a_graph_fact_linked_to_its_sli_and_is_audited() {
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].node.id.as_str(), SLI);
     assert_eq!(out[0].edge.status, Status::Approved);
-    let _ = FactKey::Node(Id::new(SLO).unwrap());
     let (actor, action, object): (String, String, String) = w
         .conn()
         .query_row(

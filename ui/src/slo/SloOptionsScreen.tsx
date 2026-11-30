@@ -1,8 +1,23 @@
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { ApiError, SliList, SloOption, SloOptions } from "../api/types";
-import { ok, useLoad } from "../load";
-import { minutesText, optionTitle, percentText } from "./model";
+import type {
+  ApiError,
+  ApproverRole,
+  SliList,
+  SloList,
+  SloOption,
+  SloOptions,
+  SloView,
+} from "../api/types";
+import { asApiError, ok, useLoad } from "../load";
+import {
+  ROLES,
+  dateText,
+  minutesText,
+  optionTitle,
+  percentText,
+  roleLabel,
+} from "./model";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -12,7 +27,14 @@ function Problem({ error }: { error: ApiError }) {
   );
 }
 
-function Card({ o }: { o: SloOption }) {
+function Card({
+  o,
+  choice,
+}: {
+  o: SloOption;
+  /** Present while there is still a target to choose. */
+  choice?: { selected: boolean; onSelect: () => void };
+}) {
   const out = o.baseline_outcome;
   const used =
     out.budget_consumed_ratio === null
@@ -33,11 +55,195 @@ function Card({ o }: { o: SloOption }) {
             ? `Met by the baseline, which would have used ${used} of the budget.`
             : `Missed by the baseline: it would have used ${used} of the budget.`}
       </p>
+      {choice && (
+        <label>
+          <input
+            type="radio"
+            name="target"
+            aria-label={`Choose the ${optionTitle(o.name)} target`}
+            checked={choice.selected}
+            onChange={choice.onSelect}
+          />{" "}
+          Choose this target
+        </label>
+      )}
     </article>
   );
 }
 
-function Options({ value }: { value: SloOptions }) {
+type Row = { name: string; role: ApproverRole };
+
+/** Who agrees to the chosen target. A named approver is required; the server checks it too. */
+function AgreementForm({
+  api,
+  projectId,
+  sliId,
+  option,
+  onDone,
+}: {
+  api: ApiClient;
+  projectId: string;
+  sliId: string;
+  option: SloOption;
+  onDone: () => void;
+}) {
+  const [rows, setRows] = useState<Row[]>([{ name: "", role: "sre" }]);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const named = rows.filter((r) => r.name.trim());
+  const set = (i: number, patch: Partial<Row>) =>
+    setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const submit = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await ok(
+        api.POST("/api/projects/{projectId}/slos", {
+          params: { path: { projectId } },
+          body: {
+            sli_id: sliId,
+            target: option.target,
+            approvals: named.map((r) => ({
+              name: r.name.trim(),
+              role: r.role,
+            })),
+          },
+        }),
+      );
+      onDone();
+    } catch (e) {
+      setError(asApiError(e, "The agreement could not be recorded."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      aria-label="Record the agreement"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <h3>Record the agreement</h3>
+      <p>
+        Target: <strong>{percentText(option.target)}</strong>, over a 30-day
+        rolling window. Name each person who agrees to it and their role. At
+        least one is needed.
+      </p>
+      {rows.map((r, i) => (
+        <p key={i}>
+          <label>
+            Approver name
+            <input
+              value={r.name}
+              onChange={(e) => set(i, { name: e.target.value })}
+            />
+          </label>{" "}
+          <label>
+            Role
+            <select
+              value={r.role}
+              onChange={(e) => set(i, { role: e.target.value as ApproverRole })}
+            >
+              {ROLES.map((x) => (
+                <option key={x.value} value={x.value}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+          </label>{" "}
+          {rows.length > 1 && (
+            <button
+              type="button"
+              aria-label={`Remove approver ${i + 1}`}
+              onClick={() => setRows(rows.filter((_, j) => j !== i))}
+            >
+              Remove
+            </button>
+          )}
+        </p>
+      ))}
+      <p>
+        <button
+          type="button"
+          onClick={() => setRows([...rows, { name: "", role: "sre" }])}
+        >
+          Add another approver
+        </button>
+      </p>
+      <p>
+        <button type="submit" disabled={busy || named.length === 0}>
+          Record agreement
+        </button>
+      </p>
+      {error && <Problem error={error} />}
+    </form>
+  );
+}
+
+/** The agreement as it stands: the target, the window, who agreed it and what backs it (R8). */
+function Agreed({ v }: { v: SloView }) {
+  return (
+    <section aria-label="Agreed SLO">
+      <h3>Agreed SLO</h3>
+      <p className="slo-target">{percentText(v.slo.target)}</p>
+      <p>
+        Over a window of {v.window_days} days, rolling. Recorded on{" "}
+        {dateText(v.created_at)}.
+      </p>
+      <p>
+        <span className="tag synthetic-tag">{v.origin}</span>{" "}
+        {v.origin === "synthetic" && (
+          <>
+            Only synthetic data backs this agreement. Observe production for a
+            period, then revisit it.
+          </>
+        )}
+        {v.origin === "observed" && <>Backed by imported telemetry.</>}
+        {v.origin === "mixed" && (
+          <>Backed by a simulated baseline and imported telemetry.</>
+        )}
+      </p>
+      <table aria-label="Who agreed">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Role</th>
+            <th>Agreed on</th>
+          </tr>
+        </thead>
+        <tbody>
+          {v.approvals.map((a, i) => (
+            <tr key={`${a.name}:${a.role}:${i}`}>
+              <td>{a.name}</td>
+              <td>{roleLabel(a.role)}</td>
+              <td>{dateText(a.at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Options({
+  api,
+  projectId,
+  sliId,
+  value,
+  agreement,
+  onAgreed,
+}: {
+  api: ApiClient;
+  projectId: string;
+  sliId: string;
+  value: SloOptions;
+  agreement: SloView | null;
+  onAgreed: () => void;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const option = value.options.find((o) => o.name === selected) ?? null;
   return (
     <>
       <p>
@@ -50,11 +256,33 @@ function Options({ value }: { value: SloOptions }) {
           period before committing to any of them.
         </p>
       )}
+      {agreement && <Agreed v={agreement} />}
       <div className="slo-options">
         {value.options.map((o) => (
-          <Card key={o.name} o={o} />
+          <Card
+            key={o.name}
+            o={o}
+            choice={
+              agreement
+                ? undefined
+                : {
+                    selected: selected === o.name,
+                    onSelect: () => setSelected(o.name),
+                  }
+            }
+          />
         ))}
       </div>
+      {!agreement && option && (
+        <AgreementForm
+          key={option.name}
+          api={api}
+          projectId={projectId}
+          sliId={sliId}
+          option={option}
+          onDone={onAgreed}
+        />
+      )}
       <section aria-label="Explanation">
         <h3>What these mean</h3>
         {value.explanation.split("\n\n").map((p) => (
@@ -96,6 +324,18 @@ export function SloOptionsScreen({
         }),
       ),
   );
+  const [version, setVersion] = useState(0);
+  const slos = useLoad<SloList>(`slos:${projectId}:${version}`, () =>
+    ok(
+      api.GET("/api/projects/{projectId}/slos", {
+        params: { path: { projectId } },
+      }),
+    ),
+  );
+  const agreement =
+    slos.state === "ready"
+      ? (slos.value.slos.find((s) => s.sli_id === chosen) ?? null)
+      : null;
   return (
     <section aria-label="SLO options">
       <h2>SLO options</h2>
@@ -137,7 +377,17 @@ export function SloOptionsScreen({
           )}
         </>
       )}
-      {chosen && options.state === "ready" && <Options value={options.value} />}
+      {chosen && options.state === "ready" && (
+        <Options
+          key={chosen}
+          api={api}
+          projectId={projectId}
+          sliId={chosen}
+          value={options.value}
+          agreement={agreement}
+          onAgreed={() => setVersion((n) => n + 1)}
+        />
+      )}
     </section>
   );
 }

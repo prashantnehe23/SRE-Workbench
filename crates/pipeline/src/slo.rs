@@ -300,17 +300,22 @@ pub fn agree(
         .ok_or_else(|| SloError::Store("it was not found after being recorded".into()))
 }
 
-fn row_to_record(
-    engine: &StageEngine,
-    conn: &Connection,
-    project_id: &str,
-    slo_id: &str,
+/// One `slo_records` row.
+struct StoredRow {
+    slo_id: String,
     sli_id: String,
     policy: Option<String>,
     origin: String,
     created_at: i64,
+}
+
+fn row_to_record(
+    engine: &StageEngine,
+    conn: &Connection,
+    project_id: &str,
+    row: StoredRow,
 ) -> Result<Option<SloRecord>, SloError> {
-    let Ok(id) = Id::new(slo_id) else {
+    let Ok(id) = Id::new(&row.slo_id) else {
         return Ok(None);
     };
     let Some(node) = engine.graph().get_node(&id).map_err(store)? else {
@@ -320,7 +325,7 @@ fn row_to_record(
         .prepare("SELECT name, role, approved_at FROM slo_approvals WHERE project_id = ?1 AND slo_id = ?2 ORDER BY position")
         .map_err(store)?;
     let approvals = stmt
-        .query_map(params![project_id, slo_id], |r| {
+        .query_map(params![project_id, row.slo_id], |r| {
             Ok(Approval {
                 name: r.get(0)?,
                 role: r.get(1)?,
@@ -332,17 +337,19 @@ fn row_to_record(
         .map_err(store)?;
     Ok(Some(SloRecord {
         slo: node.body,
-        sli_id,
+        sli_id: row.sli_id,
         approvals,
-        error_budget_policy: policy,
-        origin: Origin::parse(&origin),
-        created_at,
+        error_budget_policy: row.policy,
+        origin: Origin::parse(&row.origin),
+        created_at: row.created_at,
     }))
 }
 
-type Row = (String, String, Option<String>, String, i64);
-
-fn rows(conn: &Connection, project_id: &str, only: Option<&str>) -> Result<Vec<Row>, SloError> {
+fn rows(
+    conn: &Connection,
+    project_id: &str,
+    only: Option<&str>,
+) -> Result<Vec<StoredRow>, SloError> {
     let mut stmt = conn
         .prepare(
             "SELECT slo_id, sli_id, error_budget_policy, origin, created_at FROM slo_records \
@@ -350,7 +357,13 @@ fn rows(conn: &Connection, project_id: &str, only: Option<&str>) -> Result<Vec<R
         )
         .map_err(store)?;
     stmt.query_map(params![project_id, only], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        Ok(StoredRow {
+            slo_id: r.get(0)?,
+            sli_id: r.get(1)?,
+            policy: r.get(2)?,
+            origin: r.get(3)?,
+            created_at: r.get(4)?,
+        })
     })
     .map_err(store)?
     .collect::<Result<Vec<_>, _>>()
@@ -361,8 +374,8 @@ fn rows(conn: &Connection, project_id: &str, only: Option<&str>) -> Result<Vec<R
 pub fn list(engine: &StageEngine, project_id: &str) -> Result<Vec<SloRecord>, SloError> {
     let conn = engine.conn().map_err(store)?;
     let mut out = Vec::new();
-    for (slo, sli, policy, origin, at) in rows(&conn, project_id, None)? {
-        if let Some(r) = row_to_record(engine, &conn, project_id, &slo, sli, policy, origin, at)? {
+    for row in rows(&conn, project_id, None)? {
+        if let Some(r) = row_to_record(engine, &conn, project_id, row)? {
             out.push(r);
         }
     }
@@ -380,9 +393,7 @@ pub fn get(
         .into_iter()
         .next()
     {
-        Some((slo, sli, policy, origin, at)) => {
-            row_to_record(engine, &conn, project_id, &slo, sli, policy, origin, at)
-        }
+        Some(row) => row_to_record(engine, &conn, project_id, row),
         None => Ok(None),
     }
 }

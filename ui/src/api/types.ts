@@ -36,3 +36,6 @@ export type ModelCatalogue = Schemas["ModelCatalogue"];
 export type ModelEntry = Schemas["ModelEntry"];
 export type ModelConfigView = Schemas["ModelConfigView"];
 export type ModelChoice = Schemas["ModelChoice"];
+export type SloView = Schemas["SloView"];
+export type SloList = Schemas["SloList"];
+export type ApproverRole = Schemas["ApproverRole"];

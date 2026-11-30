@@ -15,3 +15,20 @@ export function optionTitle(name: string): string {
 export function minutesText(minutes: number): string {
   return String(Number(minutes.toFixed(1)));
 }
+
+/** The roles an approver may have, in the order they are offered. */
+export const ROLES = [
+  { value: "sre", label: "SRE" },
+  { value: "development", label: "Development" },
+  { value: "business", label: "Business" },
+] as const;
+
+/** `SRE`, `Development`, `Business`. */
+export function roleLabel(role: string): string {
+  return ROLES.find((r) => r.value === role)?.label ?? role;
+}
+
+/** `2025-11-28`: a unix-millisecond time as a calendar date (UTC), so it reads the same everywhere. */
+export function dateText(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
