@@ -98,6 +98,18 @@ describe("Dashboard", () => {
     ).not.toContain("Healthy");
   });
 
+  it("shows the status panel with the server's SLO figures on the dashboard", async () => {
+    api();
+    render(<App />);
+    const panel = within(
+      await screen.findByRole("region", { name: "SLO status" }),
+    );
+    const s = (example("getDashboard") as Json).slo_status[0] as Json;
+    const row = panel.getByRole("row", { name: /charge call/ });
+    expect(row.textContent).toContain(percent(s.compliance));
+    expect(row.textContent).toContain(`${s.budget_remaining_events} events`);
+  });
+
   it("says in words that simulated figures are simulated", async () => {
     api();
     render(<App />);
