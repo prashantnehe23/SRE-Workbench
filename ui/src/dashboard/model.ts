@@ -70,3 +70,20 @@ export function statusOf(
 ): SloStatus | undefined {
   return sloId === null ? undefined : list.find((s) => s.slo_id === sloId);
 }
+
+/** What is left of the budget, in words: `90% (90 events)`, `none left (overspent by 40 events)`. */
+export function budgetLeftText(
+  ratio: number | null,
+  events: number | null,
+): string {
+  if (ratio === null) return "no data";
+  if (ratio <= 0) {
+    // The server's sign is the only thing used: a negative count is how far over the budget went.
+    return events !== null && events < 0
+      ? `none left (overspent by ${Math.abs(events)} events)`
+      : "none left";
+  }
+  return events === null
+    ? percent(ratio)
+    : `${percent(ratio)} (${events} events)`;
+}

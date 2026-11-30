@@ -1,0 +1,62 @@
+[
+  {
+    "case": "healthy",
+    "now": 1800000000,
+    "status": {
+      "slo_id": "slo:healthy",
+      "state": "healthy",
+      "target": 0.99,
+      "compliance": 0.999,
+      "budget_remaining_ratio": 0.9000000000000001,
+      "budget_remaining_events": 90,
+      "burn_rate": 0.0,
+      "projected_exhaustion": null,
+      "origin": "observed"
+    }
+  },
+  {
+    "case": "burning",
+    "now": 1800000000,
+    "status": {
+      "slo_id": "slo:burning",
+      "state": "burning",
+      "target": 0.99,
+      "compliance": 0.998019801980198,
+      "budget_remaining_ratio": 0.8019801980198021,
+      "budget_remaining_events": 81,
+      "burn_rate": 9.999999999999991,
+      "projected_exhaustion": 1800207873267,
+      "origin": "synthetic"
+    }
+  },
+  {
+    "case": "exhausted",
+    "now": 1800000000,
+    "status": {
+      "slo_id": "slo:exhausted",
+      "state": "exhausted",
+      "target": 0.99,
+      "compliance": 0.95,
+      "budget_remaining_ratio": -3.9999999999999956,
+      "budget_remaining_events": -40,
+      "burn_rate": 0.0,
+      "projected_exhaustion": null,
+      "origin": "synthetic"
+    }
+  },
+  {
+    "case": "no-data",
+    "now": 1800000000,
+    "status": {
+      "slo_id": "slo:no-data",
+      "state": "no_data",
+      "target": 0.99,
+      "compliance": null,
+      "budget_remaining_ratio": null,
+      "budget_remaining_events": null,
+      "burn_rate": null,
+      "projected_exhaustion": null,
+      "origin": "synthetic"
+    }
+  }
+]

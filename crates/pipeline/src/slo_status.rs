@@ -102,13 +102,31 @@ pub fn status_of(
     let (rows, origin) = buckets(conn, project_id, &record.sli_id, now)?;
     let window: Counts = window_counts(rows.iter().copied(), now);
     let recent = recent_counts(rows.iter().copied(), now, RECENT_MINUTES);
-    let st = state(target, window, recent);
-    let exhaustion = exhaustion_at_ms(now, time_to_exhaustion(target, window, recent));
+    let (st, json) = figures(&slo_id, target, window, recent, now, origin);
     Ok(Status {
-        slo_id: slo_id.clone(),
+        slo_id,
         sli_id: record.sli_id.clone(),
         state: st,
-        json: json!({
+        json,
+    })
+}
+
+/// The API's `SloStatus` from the counts of the 30-day window and of the recent hour. Pure: this is
+/// the one place the figures are put together, and a fixture of its output is shared with the UI
+/// tests (S10.2).
+pub fn figures(
+    slo_id: &str,
+    target: Target,
+    window: Counts,
+    recent: Counts,
+    now: i64,
+    origin: &str,
+) -> (BudgetState, Value) {
+    let st = state(target, window, recent);
+    let exhaustion = exhaustion_at_ms(now, time_to_exhaustion(target, window, recent));
+    (
+        st,
+        json!({
             "slo_id": slo_id,
             "state": state_text(st),
             "target": target.get(),
@@ -119,7 +137,7 @@ pub fn status_of(
             "projected_exhaustion": exhaustion,
             "origin": origin,
         }),
-    })
+    )
 }
 
 /// Every agreed SLO of the project, and whether the project holds any simulation (R8).

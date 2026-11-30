@@ -9,6 +9,7 @@ import type {
 } from "../api/types";
 import { asApiError, ok, useLoad } from "../load";
 import {
+  budgetLeftText,
   burnText,
   dateText,
   groupMarkers,
@@ -94,9 +95,10 @@ function Trail({
                     <div>
                       <dt>Budget left</dt>
                       <dd>
-                        {percent(status.budget_remaining_ratio)}
-                        {status.budget_remaining_events !== null &&
-                          ` (${status.budget_remaining_events} events)`}
+                        {budgetLeftText(
+                          status.budget_remaining_ratio,
+                          status.budget_remaining_events,
+                        )}
                       </dd>
                     </div>
                     <div>
@@ -152,6 +154,73 @@ function Trail({
   );
 }
 
+/** Every agreed SLO at a glance: the server's figures, formatted and never recalculated (R13). */
+export function SloStatusPanel({
+  statuses,
+  markers,
+}: {
+  statuses: SloStatus[];
+  markers: Marker[];
+}) {
+  if (statuses.length === 0) {
+    return (
+      <section aria-label="SLO status">
+        <h3>SLO status</h3>
+        <p className="muted">
+          No SLO is agreed yet. Agree a target on the SLO stage and its status
+          appears here.
+        </p>
+      </section>
+    );
+  }
+  return (
+    <section aria-label="SLO status">
+      <h3>SLO status</h3>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">SLO</th>
+            <th scope="col">State</th>
+            <th scope="col">Target</th>
+            <th scope="col">Compliance, 30 days</th>
+            <th scope="col">Budget left</th>
+            <th scope="col">Burn rate, last hour</th>
+            <th scope="col">Runs out</th>
+          </tr>
+        </thead>
+        <tbody>
+          {statuses.map((s) => {
+            const m = markers.find((x) => x.slo_id === s.slo_id);
+            return (
+              <tr key={s.slo_id}>
+                <th scope="row">
+                  {m ? `${m.service_name}: ${m.component_name}` : s.slo_id}
+                  {s.origin !== "observed" && (
+                    <span className="tag synthetic-tag">{s.origin}</span>
+                  )}
+                </th>
+                <td>
+                  <StateChip state={s.state} />
+                </td>
+                <td>{percent(s.target)}</td>
+                <td>{percent(s.compliance)}</td>
+                <td>
+                  {budgetLeftText(
+                    s.budget_remaining_ratio,
+                    s.budget_remaining_events,
+                  )}
+                </td>
+                <td>{burnText(s.burn_rate)}</td>
+                <td>{dateText(s.projected_exhaustion)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /** The whole journey in one view: the steps, the services that carry it, and where we measure. */
 export function DashboardScreen({
   api,
@@ -198,6 +267,7 @@ export function DashboardScreen({
           ))}
         </ol>
       </section>
+      <SloStatusPanel statuses={d.slo_status} markers={d.markers} />
       <div className="dashboard-body">
         <section aria-label="Where we measure">
           <h3>Where we measure</h3>
