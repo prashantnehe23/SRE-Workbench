@@ -111,6 +111,41 @@ describe("step strip", () => {
     expect(item?.querySelector("[data-state]")?.textContent).toBe("Approved");
   });
 
+  it("keeps SLIs a draft while a baseline is missing, and SLOs not started behind gate 3", async () => {
+    const list = example("listSteps") as Json;
+    for (const g of list.steps as Json[]) Object.assign(g, { awaiting: [], remaining: [], passed: !["sli", "slo"].includes(g.step), approvable: false, blockers: [], warnings: [] });
+    const g3 = (list.steps as Json[]).find((g) => g.step === "sli") as Json;
+    g3.blockers = [{ code: "no_baseline", message: "1 approved SLI has no finished baseline.", count: 1, stage: "baseline" }];
+    const g4 = (list.steps as Json[]).find((g) => g.step === "slo") as Json;
+    g4.blockers = [{ code: "previous_gate", message: "Gate 3 (SLIs) must be passed first.", count: null, stage: null }];
+    mockApi((url) => {
+      const p = url.pathname;
+      if (p === "/api/projects")
+        return { status: 200, body: { projects: [{ id: "p1", name: "Demo", created_at: 1, contains_synthetic_data: true }] } };
+      if (p === "/api/projects/p1/stages") {
+        const stages = example("listStages") as { stages: Json[] };
+        // The SLI stage is approved: by its stages alone SLIs would read "Approved".
+        for (const s of stages.stages) s.status = ["baseline", "slo", "dashboard"].includes(s.stage) ? "pending" : "approved";
+        return { status: 200, body: stages };
+      }
+      if (p === "/api/projects/p1/steps") return { status: 200, body: list };
+      if (p === "/api/projects/p1/journey") return { status: 200, body: example("getJourney") };
+      return undefined;
+    });
+    visit("/projects/p1/stages/baseline");
+    render(<App />);
+    const strip = within(await screen.findByRole("navigation", { name: "Design steps" }, { timeout: 4000 }));
+    const state = (name: string) =>
+      strip.getAllByRole("link").find((a) => a.querySelector(".strip-name")?.textContent === name)?.querySelector("[data-state]");
+    await waitFor(() => expect(state("SLIs")?.textContent).toBe("Draft"));
+    expect(state("SLOs")?.textContent).toBe("Not started");
+    const menu = within(screen.getByRole("navigation", { name: "Workbench" }));
+    const item = (name: string) =>
+      menu.getAllByRole("link").find((a) => a.querySelector(".nav-name")?.textContent === name)?.querySelector("[data-state]");
+    expect(item("SLIs")?.textContent).toBe("Draft");
+    expect(item("SLOs")?.textContent).toBe("Not started");
+  });
+
   it("is not shown outside the design steps", async () => {
     api();
     visit("/projects/p1/stages/dashboard");

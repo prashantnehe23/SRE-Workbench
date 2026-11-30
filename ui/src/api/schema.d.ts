@@ -1317,7 +1317,7 @@ export interface components {
             stages: components["schemas"]["Stage"][];
             /** @description What approving the step approves now. */
             awaiting: components["schemas"]["Stage"][];
-            /** @description Stages of the step not yet run or approved */
+            /** @description Stages of the step that have not run yet (pending). A running or failed stage is a blocker instead. */
             remaining: components["schemas"]["Stage"][];
             passed: boolean;
             /** @description Something is waiting and nothing blocks it. */

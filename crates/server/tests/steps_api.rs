@@ -309,3 +309,27 @@ async fn a_configured_key_typed_into_a_step_approval_is_not_stored() {
         .unwrap();
     assert!(!audit.contains(KEY), "{audit}");
 }
+
+/// A proposed fact nobody can clear on screen (here a service) is a warning: the gate stays
+/// approvable and approving accepts it as it stands (owner decision, 30 Nov 2026).
+#[tokio::test]
+async fn an_unclearable_proposed_fact_is_a_warning_over_http() {
+    let f = fx();
+    f.waiting(Stage::Journey, "j", Status::Proposed);
+    let (_, v) = call(&f.app, "GET", "/api/projects/p1/steps", None).await;
+    valid("StepGateList", &v);
+    let journey = &v["steps"][0];
+    assert_eq!(journey["approvable"], true, "{journey}");
+    assert_eq!(journey["blockers"], json!([]));
+    assert_eq!(journey["warnings"][0]["code"], "unchecked_facts");
+    let body: Value = serde_json::from_str(ALEX).unwrap();
+    let (s, after) = call(
+        &f.app,
+        "POST",
+        "/api/projects/p1/steps/journey/approve",
+        Some(body),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{after}");
+    assert_eq!(after["passed"], true);
+}

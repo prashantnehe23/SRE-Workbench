@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Stage, StageStatus } from "../api/types";
 import { parseRoute, routePath } from "../router";
 import { STAGE_ORDER } from "../stages";
-import { STEPS, STEP_STATE_TEXT, stepOf, stepState } from "./steps";
+import { STEPS, STEP_STATE_TEXT, shownState, stepOf, stepState } from "./steps";
 
 const STATUSES: StageStatus[] = ["pending", "running", "awaiting_approval", "approved", "failed"];
 
@@ -73,5 +73,40 @@ describe("the Ingest step's path", () => {
     const route = parseRoute("/projects/p1/ingest");
     expect(route).toMatchObject({ projectId: "p1", stage: null, view: "ingest" });
     expect(routePath(route)).toBe("/projects/p1/ingest");
+  });
+});
+
+describe("the state shown for a step, corrected by its gate (S13.2)", () => {
+  const sli = STEPS.find((s) => s.id === "sli")!;
+  const slo = STEPS.find((s) => s.id === "slo")!;
+  const gate = (passed: boolean, codes: string[] = []) => ({
+    step: "x",
+    passed,
+    awaiting: [],
+    blockers: codes.map((code) => ({ code })),
+  });
+
+  it("keeps SLIs a draft while the SLI stage is approved but a baseline is missing", () => {
+    expect(shownState(sli, ["approved"], gate(false, ["no_baseline"]))).toBe("draft");
+  });
+
+  it("shows SLIs approved once gate 3 passes from records", () => {
+    expect(shownState(sli, ["approved"], gate(true))).toBe("approved");
+  });
+
+  it("shows SLOs not started behind the previous gate, a draft once it is passed, approved when its own passes", () => {
+    expect(shownState(slo, [], gate(false, ["previous_gate"]))).toBe("not_started");
+    expect(shownState(slo, [], gate(false, ["no_slo"]))).toBe("draft");
+    expect(shownState(slo, [], gate(true))).toBe("approved");
+  });
+
+  it("falls back to the stages when no gate is known, and says nothing for SLOs then", () => {
+    expect(shownState(sli, ["awaiting_approval"], undefined)).toBe("needs_approval");
+    expect(shownState(slo, [], undefined)).toBeNull();
+  });
+
+  it("lets a stage's own state through when the gate is not passed and the stages are not all approved", () => {
+    expect(shownState(sli, ["awaiting_approval"], gate(false))).toBe("needs_approval");
+    expect(shownState(sli, ["failed"], gate(false))).toBe("failed");
   });
 });

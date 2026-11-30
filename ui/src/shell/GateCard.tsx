@@ -12,6 +12,15 @@ import { STAGE_LABELS } from "../stages";
 type StepGate = components["schemas"]["StepGate"];
 export type GatedStep = components["schemas"]["StepId"];
 
+/** What approving a step approves, in words ("Approve SLIs", not "Approve slis"). */
+const ACTION: Record<GatedStep, string> = {
+  journey: "the journey",
+  topology: "the topology",
+  fmea: "failure modes",
+  sli: "SLIs",
+  slo: "SLOs",
+};
+
 function title(g: StepGate): string {
   return g.gate === null ? "Journey approval" : `Gate ${g.gate} · ${g.label}`;
 }
@@ -79,7 +88,7 @@ export function GateCard({
   return (
     <section aria-label={title(g)} className="gate-card" data-passed={g.passed}>
       <div className="gate-head">
-        <h3>{g.gate === null ? "Approve the journey" : `Gate ${g.gate} · Approve ${g.label.toLowerCase()}`}</h3>
+        <h3>{g.gate === null ? `Approve ${ACTION[g.step]}` : `Gate ${g.gate} · Approve ${ACTION[g.step]}`}</h3>
         {g.passed ? (
           <span className="pill ok">{g.gate === null ? "The journey is approved." : `Gate ${g.gate} is passed.`}</span>
         ) : g.awaiting.length > 0 ? (
@@ -146,10 +155,10 @@ export function GateCard({
             <button
               type="submit"
               className="primary"
-              disabled={!g.approvable || busy || !name.trim()}
+              disabled={!g.approvable || g.blockers.length > 0 || busy || !name.trim()}
               aria-describedby={g.blockers.length > 0 ? why : !name.trim() ? needName : undefined}
             >
-              {g.gate === null ? "Approve the journey" : `Approve ${g.label.toLowerCase()}`}
+              {`Approve ${ACTION[g.step]}`}
             </button>
             {g.blockers.length === 0 && !name.trim() && (
               <span id={needName} className="muted">

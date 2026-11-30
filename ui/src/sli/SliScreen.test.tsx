@@ -393,7 +393,7 @@ describe("SLI review screen", () => {
     const mock = api();
     render(<App />);
     const form = await screen.findByRole("form", { name: "Approve SLIs" });
-    const button = within(form).getByRole("button", { name: /^Approve/ }) as HTMLButtonElement;
+    const button = within(form).getByRole("button", { name: "Approve SLIs" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.change(within(form).getByLabelText("Your name"), {
       target: { value: "Sam" },

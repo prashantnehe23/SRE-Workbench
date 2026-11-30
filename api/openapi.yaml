@@ -1687,7 +1687,7 @@ components:
         gate: {type: [integer, "null"], minimum: 1, maximum: 4, description: The gate number; null for the journey.}
         stages: {type: array, items: {$ref: "#/components/schemas/Stage"}}
         awaiting: {type: array, items: {$ref: "#/components/schemas/Stage"}, description: What approving the step approves now.}
-        remaining: {type: array, items: {$ref: "#/components/schemas/Stage"}, description: Stages of the step not yet run or approved, after the waiting ones.}
+        remaining: {type: array, items: {$ref: "#/components/schemas/Stage"}, description: Stages of the step that have not run yet (pending). A running or failed stage is a blocker instead.}
         passed: {type: boolean}
         approvable: {type: boolean, description: Something is waiting and nothing blocks it.}
         blockers: {type: array, items: {$ref: "#/components/schemas/StepBlocker"}, description: "What stops approving now. A proposed fact blocks only if a person can clear it on screen (a rule, an SLI; failure modes from S13.7)."}

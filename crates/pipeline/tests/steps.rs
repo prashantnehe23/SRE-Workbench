@@ -403,3 +403,29 @@ fn gate_3_needs_a_finished_baseline_for_every_approved_sli_and_gate_4_an_agreed_
     .unwrap_err();
     assert!(matches!(err, StepError::NothingToApprove(_)), "{err:?}");
 }
+
+#[test]
+fn a_proposed_sli_blocks_gate_3() {
+    let w = world();
+    for stage in [
+        Stage::Journey,
+        Stage::Topology,
+        Stage::Code,
+        Stage::ServiceView,
+        Stage::Fmea,
+    ] {
+        w.run(stage, vec![]);
+        w.approve(stage);
+    }
+    w.run(Stage::Sli, vec![node(NodeKind::Sli, "sli:a")]);
+    w.graph
+        .set_status(&FactKey::Node(Id::new("sli:a").unwrap()), Status::Proposed)
+        .unwrap();
+    let g3 = w.gate_of(StepId::Sli);
+    assert!(!g3.approvable);
+    assert_eq!(g3.blockers[0].code, BlockerCode::ProposedFacts);
+    assert_eq!(
+        g3.blockers[0].message,
+        "1 SLI is still proposed: edit or reject it first."
+    );
+}
