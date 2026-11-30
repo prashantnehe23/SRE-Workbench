@@ -82,8 +82,10 @@ fn origin_annotations(origin: Origin) -> Map<String, Value> {
 
 // ---- queries ------------------------------------------------------------------------------------
 
-/// PromQL for the good and valid event rates, each with a `{window}` hole.
+/// The good and valid event rates as PromQL, built per window so a name can never be mistaken for
+/// a placeholder.
 struct Queries {
+    good_metric: &'static str,
     good: String,
     valid: String,
 }
@@ -118,31 +120,22 @@ impl Queries {
                 good_matchers.push(matcher(c)?);
             }
         }
-        let valid = format!(
-            "sum(rate({CALLS}{{{}}}[{{window}}]))",
-            valid_matchers.join(",")
-        );
-        let good = match le {
-            Some(bound) => {
-                good_matchers.push(format!("le=\"{bound}\""));
-                format!(
-                    "sum(rate({BUCKET}{{{}}}[{{window}}]))",
-                    good_matchers.join(",")
-                )
-            }
-            None => format!(
-                "sum(rate({CALLS}{{{}}}[{{window}}]))",
-                good_matchers.join(",")
-            ),
-        };
-        Ok(Self { good, valid })
+        let good_metric = if le.is_some() { BUCKET } else { CALLS };
+        if let Some(bound) = le {
+            good_matchers.push(format!("le=\"{bound}\""));
+        }
+        Ok(Self {
+            good_metric,
+            good: good_matchers.join(","),
+            valid: valid_matchers.join(","),
+        })
     }
 
     fn good_over(&self, window: &str) -> String {
-        self.good.replace("{window}", window)
+        format!("sum(rate({}{{{}}}[{window}]))", self.good_metric, self.good)
     }
     fn valid_over(&self, window: &str) -> String {
-        self.valid.replace("{window}", window)
+        format!("sum(rate({CALLS}{{{}}}[{window}]))", self.valid)
     }
     /// The share of valid events that were bad over `window`.
     fn error_ratio(&self, window: &str) -> String {

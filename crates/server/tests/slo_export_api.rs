@@ -258,6 +258,11 @@ async fn openslo_has_the_slo_and_its_three_burn_rate_conditions_and_passes_the_s
         assert_eq!(c["spec"]["severity"], sev, "{c}");
     }
     assert_eq!(slo["spec"]["alertPolicies"][0], policy["metadata"]["name"]);
+    // OpenSLO v1 has one lookback window per condition, so the confirming window is in the words.
+    for (c, short) in conds.iter().zip(["5m", "30m", "6h"]) {
+        let d = c["spec"]["description"].as_str().unwrap();
+        assert!(d.ends_with(&format!("confirmed over {short}.")), "{d}");
+    }
 }
 
 #[tokio::test]
@@ -532,4 +537,20 @@ fn the_schemas_reject_what_they_should_so_passing_them_means_something() {
         &json!({"groups": [{"name": "g", "rules": [{"alert": "bad name", "expr": "up"}]}]})
     ));
     assert!(!p.is_valid(&json!({"groups": []})));
+}
+
+#[tokio::test]
+async fn a_name_that_looks_like_a_placeholder_is_left_alone() {
+    let mut s = availability();
+    s.valid.name = "GET /{window}".into();
+    let w = agreed_with(s).await;
+    let docs = docs(&w.text("openslo").await);
+    let q = doc_of(&docs, "SLO")["spec"]["indicator"]["spec"]["ratioMetric"]["total"]["metricSource"]["spec"]["query"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        q,
+        "sum(rate(traces_span_metrics_calls_total{service_name=\"web\",span_name=\"GET /{window}\"}[30d]))"
+    );
 }
