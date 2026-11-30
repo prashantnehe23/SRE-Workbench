@@ -12,6 +12,7 @@ pub mod models;
 pub mod otlp;
 mod projects;
 mod protect;
+pub mod redaction;
 mod routes;
 mod service_view;
 pub mod settings;
@@ -35,7 +36,7 @@ use sre_core::redact::Redactor;
 use tokio::net::TcpListener;
 
 pub use error::{ApiError, ServerError};
-pub use protect::protect;
+pub use protect::{protect, protect_shared};
 pub use routes::{ROUTES, Route};
 use workspace::{EmptyWorkspace, Workspace};
 
@@ -109,7 +110,7 @@ pub fn app() -> Router {
 /// The application as `main` runs it: its redactor knows the configured keys, so none can leave in a
 /// response, and it serves the projects in `workspace`. Prefer this to [`app`], which has neither.
 pub fn build_app(keys: &llm::config::ProviderKeys, workspace: Arc<dyn Workspace>) -> Router {
-    app_with_workspace(Arc::new(keys.redactor()), workspace)
+    app_with_shared(redaction::SharedRedactor::new(keys.redactor()), workspace)
 }
 
 /// Everything `main` does before it listens: open the data directory, recover what a crash left half
@@ -117,6 +118,20 @@ pub fn build_app(keys: &llm::config::ProviderKeys, workspace: Arc<dyn Workspace>
 pub fn startup(
     data_dir: &std::path::Path,
     keys: &llm::config::ProviderKeys,
+    now: i64,
+) -> Result<(Router, Vec<(String, pipeline::stage::Recovered)>), workspace::WorkspaceError> {
+    startup_shared(
+        data_dir,
+        redaction::SharedRedactor::new(keys.redactor()),
+        now,
+    )
+}
+
+/// [`startup`] with the redactor `main` also gives its logger. Settings keeps it up to date, so a
+/// key typed in Settings is covered in responses and log lines from the moment it is saved.
+pub fn startup_shared(
+    data_dir: &std::path::Path,
+    shared: redaction::SharedRedactor,
     now: i64,
 ) -> Result<(Router, Vec<(String, pipeline::stage::Recovered)>), workspace::WorkspaceError> {
     let workspace = Arc::new(workspace::FsWorkspace::open(data_dir)?);
@@ -138,9 +153,17 @@ pub fn startup(
             }
         })?,
     );
+    let settings = Arc::new(
+        Arc::try_unwrap(settings)
+            .map_err(|_| workspace::WorkspaceError::Failed {
+                context: "open model settings".into(),
+                message: "settings were shared too early".into(),
+            })?
+            .with_shared_redactor(shared.clone()),
+    );
     workspace.set_settings(settings.clone())?;
     workspace.set_models(Arc::new(models::StoredModels::new(settings)))?;
-    Ok((build_app(keys, workspace), recovered))
+    Ok((app_with_shared(shared, workspace), recovered))
 }
 
 /// [`app`] with a redactor that also knows the configured keys, and no projects.
@@ -151,6 +174,18 @@ pub fn app_with(redactor: Arc<Redactor>) -> Router {
 /// The full application: every route in [`ROUTES`], the operations built so far answering for
 /// real from `workspace` and the rest answering 501, the embedded UI, and JSON errors.
 pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>) -> Router {
+    app_with_shared(
+        redaction::SharedRedactor::new((*redactor).clone()),
+        workspace,
+    )
+}
+
+/// [`app_with_workspace`] with a redactor that can change while the server runs, so a key typed
+/// into Settings is covered in every response from the moment it is saved.
+pub fn app_with_shared(
+    redactor: redaction::SharedRedactor,
+    workspace: Arc<dyn Workspace>,
+) -> Router {
     let mut by_path: std::collections::BTreeMap<&str, MethodRouter<Arc<dyn Workspace>>> =
         std::collections::BTreeMap::new();
     for route in ROUTES {
@@ -206,5 +241,5 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
         })
         .fallback(fallback)
         .with_state(workspace);
-    protect(router, redactor).layer(axum::middleware::from_fn(guard::guard))
+    protect_shared(router, redactor).layer(axum::middleware::from_fn(guard::guard))
 }

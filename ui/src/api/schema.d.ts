@@ -589,7 +589,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a key typed in Settings
-         * @description Only a key typed in Settings is removed; a key from the environment is never touched. The provider falls back to the environment's key if there is one. 404 when no key was typed.
+         * @description Only a key typed in Settings is removed; a key from the environment is never touched. The provider falls back to the environment's key if there is one. 404 when no key was typed. 409 when a project's saved model choice still uses this provider and no environment key would take over (choose other models for that project first).
          */
         delete: operations["deleteProviderKey"];
         options?: never;
@@ -3916,6 +3916,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

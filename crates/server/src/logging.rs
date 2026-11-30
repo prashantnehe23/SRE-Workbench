@@ -10,14 +10,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::json;
 use sre_core::redact::Redactor;
 
+use crate::redaction::SharedRedactor;
+
 /// Writes one JSON object per line: `{"ts": <unix ms>, "level": ..., "msg": ...}`.
 pub struct Logger {
-    redactor: Arc<Redactor>,
+    redactor: SharedRedactor,
     sink: Mutex<Box<dyn Write + Send>>,
 }
 
 impl Logger {
     pub fn new(redactor: Arc<Redactor>, sink: Box<dyn Write + Send>) -> Self {
+        Self::shared(SharedRedactor::new((*redactor).clone()), sink)
+    }
+
+    /// A logger whose redactor can change while it runs: keys typed into Settings are covered as
+    /// soon as they are saved.
+    pub fn shared(redactor: SharedRedactor, sink: Box<dyn Write + Send>) -> Self {
         Self {
             redactor,
             sink: Mutex::new(sink),
@@ -27,6 +35,11 @@ impl Logger {
     /// Log to standard error.
     pub fn stderr(redactor: Arc<Redactor>) -> Self {
         Self::new(redactor, Box::new(std::io::stderr()))
+    }
+
+    /// Log to standard error through a redactor that can change while it runs.
+    pub fn stderr_shared(redactor: SharedRedactor) -> Self {
+        Self::shared(redactor, Box::new(std::io::stderr()))
     }
 
     pub fn info(&self, message: impl Display) {

@@ -14,6 +14,8 @@ pub enum Reply {
     Json(u16, String),
     /// Accept the request and do not answer for this long.
     Hang(Duration),
+    /// Answer 302 pointing at this address.
+    Redirect(String),
 }
 
 #[derive(Clone, Debug)]
@@ -112,6 +114,12 @@ fn serve(mut stream: TcpStream, reply: Reply, seen: &Mutex<Vec<Seen>>) {
             let _ = stream.write_all(response.as_bytes());
         }
         Reply::Hang(d) => thread::sleep(d),
+        Reply::Redirect(to) => {
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
     }
 }
 

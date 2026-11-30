@@ -10,9 +10,11 @@ use server::logging::{Logger, install_panic_hook};
 async fn main() -> ExitCode {
     // Keys come from the environment only (R12). `.env` is never read.
     let keys = ProviderKeys::from_env(|name| std::env::var(name).ok());
-    let log = Arc::new(Logger::stderr(Arc::new(keys.redactor())));
+    // One redactor for the logger and the responses; Settings keeps it current as keys are typed.
+    let shared = server::redaction::SharedRedactor::new(keys.redactor());
+    let log = Arc::new(Logger::stderr_shared(shared.clone()));
     install_panic_hook(log.clone());
-    match run(&log, &keys).await {
+    match run(&log, &keys, shared).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             log.error(err);
@@ -21,7 +23,11 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(log: &Arc<Logger>, keys: &ProviderKeys) -> Result<(), Box<dyn std::error::Error>> {
+async fn run(
+    log: &Arc<Logger>,
+    keys: &ProviderKeys,
+    shared: server::redaction::SharedRedactor,
+) -> Result<(), Box<dyn std::error::Error>> {
     for provider in ProviderId::ALL {
         match keys.key(provider) {
             Ok(_) => log.info(format!(
@@ -49,7 +55,7 @@ async fn run(log: &Arc<Logger>, keys: &ProviderKeys) -> Result<(), Box<dyn std::
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-    let (app, recovered) = server::startup(&data_dir, keys, now)?;
+    let (app, recovered) = server::startup_shared(&data_dir, shared, now)?;
     for (project, stage) in recovered {
         log.warn(format!(
             "project {project}: stage {:?} of run {} was interrupted and is now failed",

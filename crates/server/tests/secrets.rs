@@ -206,14 +206,19 @@ async fn the_app_as_main_builds_it_knows_the_configured_keys() {
     assert_no_secrets(&body);
     // And `main` really uses it, not the key-blind `app()`.
     let main = include_str!("../src/main.rs");
-    // `main` builds the app through `startup`, which builds it with the configured keys.
+    // `main` builds one redactor from the configured keys, gives it to its logger, and starts the
+    // app with it; Settings then keeps it current as keys are typed.
     assert!(
-        main.contains("server::startup(&data_dir, keys,"),
-        "main must start the app with the configured keys"
+        main.contains("SharedRedactor::new(keys.redactor())"),
+        "main must build its redactor from the configured keys"
     );
     assert!(
-        include_str!("../src/lib.rs").contains("build_app(keys, workspace)"),
-        "startup must build the app with the configured keys"
+        main.contains("server::startup_shared(&data_dir, shared,"),
+        "main must start the app with that redactor"
+    );
+    assert!(
+        include_str!("../src/lib.rs").contains("SharedRedactor::new(keys.redactor())"),
+        "startup must build its redactor from the configured keys"
     );
     assert!(
         !main.contains("server::app("),

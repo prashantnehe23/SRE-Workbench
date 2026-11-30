@@ -50,7 +50,9 @@ fn failure(e: SettingsError) -> Failure {
             Value::Null,
         ),
         SettingsError::MissingKey(_) => ApiError::conflict("missing_api_key", message),
-        SettingsError::NothingToCheck(_) => ApiError::conflict("conflict", message),
+        SettingsError::NothingToCheck(_) | SettingsError::InUse(..) => {
+            ApiError::conflict("conflict", message)
+        }
         SettingsError::Storage(_) => ApiError::internal(),
     })
 }

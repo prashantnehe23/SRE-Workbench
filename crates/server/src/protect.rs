@@ -1,16 +1,13 @@
 //! Keeps secrets out of API responses (R12): every body under `/api` is redacted before it leaves.
 
-use std::sync::Arc;
-
+use crate::error::ApiError;
+use crate::redaction::SharedRedactor;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::header::CONTENT_LENGTH;
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use sre_core::redact::Redactor;
-
-use crate::error::ApiError;
 
 /// The largest API response that will be inspected (and so the largest the server will send).
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
@@ -20,7 +17,7 @@ fn is_api(path: &str) -> bool {
 }
 
 async fn redact_api_responses(
-    State(redactor): State<Arc<Redactor>>,
+    State(redactor): State<SharedRedactor>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -47,6 +44,11 @@ async fn redact_api_responses(
 }
 
 /// Wrap `router` so that every `/api` response body is redacted.
-pub fn protect(router: Router, redactor: Arc<Redactor>) -> Router {
+pub fn protect(router: Router, redactor: std::sync::Arc<sre_core::redact::Redactor>) -> Router {
+    protect_shared(router, SharedRedactor::new((*redactor).clone()))
+}
+
+/// [`protect`] with a redactor that can change while the server runs.
+pub fn protect_shared(router: Router, redactor: SharedRedactor) -> Router {
     router.layer(from_fn_with_state(redactor, redact_api_responses))
 }

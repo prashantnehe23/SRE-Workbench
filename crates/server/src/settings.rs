@@ -46,6 +46,8 @@ pub enum SettingsError {
     NothingToCheck(ProviderId),
     /// No typed key to remove.
     NothingToRemove(ProviderId),
+    /// Projects still choose this provider's models and nothing else would supply a key.
+    InUse(ProviderId, Vec<String>),
     Storage(String),
 }
 
@@ -65,6 +67,12 @@ impl fmt::Display for SettingsError {
             Self::NothingToRemove(p) => {
                 write!(f, "no key was typed in Settings for {}", p.name())
             }
+            Self::InUse(p, projects) => write!(
+                f,
+                "{} models are still chosen by project {}. Choose other models for it first, then remove the key.",
+                p.name(),
+                projects.join(", ")
+            ),
             Self::Storage(m) => write!(f, "settings could not be read or written: {m}"),
         }
     }
@@ -144,6 +152,8 @@ pub struct SettingsService {
     lookup: Lookup,
     prices: PriceTable,
     base_urls: HashMap<ProviderId, String>,
+    /// The redactor the response layer and the logger share. Refreshed whenever a key changes.
+    shared: Option<crate::redaction::SharedRedactor>,
 }
 
 impl SettingsService {
@@ -159,6 +169,7 @@ impl SettingsService {
             lookup,
             prices: PriceTable::bundled().map_err(storage)?,
             base_urls: HashMap::new(),
+            shared: None,
         })
     }
 
@@ -167,6 +178,20 @@ impl SettingsService {
     pub fn with_base_url(mut self, provider: ProviderId, url: &str) -> Self {
         self.base_urls.insert(provider, url.to_owned());
         self
+    }
+
+    /// Keep `shared` up to date with the keys in use (now, and after every change).
+    #[must_use]
+    pub fn with_shared_redactor(mut self, shared: crate::redaction::SharedRedactor) -> Self {
+        shared.set(self.redactor());
+        self.shared = Some(shared);
+        self
+    }
+
+    fn refresh_redactor(&self) {
+        if let Some(shared) = &self.shared {
+            shared.set(self.redactor());
+        }
     }
 
     pub fn key_storage(&self) -> Storage {
@@ -290,15 +315,41 @@ impl SettingsService {
         let stored = self.vault.encrypt(secret.expose()).map_err(storage)?;
         db::put_key(&conn, p, &stored, now).map_err(storage)?;
         db::put_check(&conn, p, &secret.id(), status.as_str(), now).map_err(storage)?;
+        self.refresh_redactor();
         self.provider(p)
     }
 
     /// Remove the key typed for `p`. A key from the environment is untouched.
     pub fn remove_key(&self, p: ProviderId) -> Result<ProviderView, SettingsError> {
         let conn = self.conn()?;
+        // Without the typed key, would a project be left choosing a provider that has no key?
+        let env_has_one = (self.lookup)(p.env_var()).is_some_and(|v| !v.trim().is_empty());
+        if !env_has_one {
+            let users: Vec<String> = db::all_model_configs(&conn)
+                .map_err(storage)?
+                .into_iter()
+                .filter(|(_, json)| {
+                    ModelConfig::from_json(json).is_ok_and(|c| {
+                        std::iter::once(&c.default)
+                            .chain(c.stages.values())
+                            .any(|choice| choice.provider == p)
+                    })
+                })
+                .map(|(project, _)| project)
+                .collect();
+            if !users.is_empty()
+                && db::stored_keys(&conn)
+                    .map_err(storage)?
+                    .iter()
+                    .any(|(q, _)| *q == p)
+            {
+                return Err(SettingsError::InUse(p, users));
+            }
+        }
         if !db::delete_key(&conn, p).map_err(storage)? {
             return Err(SettingsError::NothingToRemove(p));
         }
+        self.refresh_redactor();
         self.provider(p)
     }
 
@@ -345,7 +396,9 @@ impl SettingsService {
                 .into_iter()
                 .find(|x| x.name().eq_ignore_ascii_case(p))?;
             let model = m.trim();
-            (!model.is_empty() && keys.key(provider).is_ok()).then(|| Choice::new(provider, model))
+            // Priced, like any choice a person makes: an unpriced model would run outside the cost cap.
+            (self.prices.has(provider, model) && keys.key(provider).is_ok())
+                .then(|| Choice::new(provider, model))
         });
         if wanted.is_some() {
             return wanted;

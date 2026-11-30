@@ -888,7 +888,7 @@ paths:
     delete:
       operationId: deleteProviderKey
       summary: Remove a key typed in Settings
-      description: Only a key typed in Settings is removed; a key from the environment is never touched. The provider falls back to the environment's key if there is one. 404 when no key was typed.
+      description: Only a key typed in Settings is removed; a key from the environment is never touched. The provider falls back to the environment's key if there is one. 404 when no key was typed. 409 when a project's saved model choice still uses this provider and no environment key would take over (choose other models for that project first).
       tags: [settings]
       responses:
         "200":
@@ -898,6 +898,7 @@ paths:
               schema: {$ref: "#/components/schemas/ProviderView"}
               example: {id: openai, display: OpenAI, env_var: OPENAI_API_KEY, key_set: false, key_hint: null, source: null, status: missing}
         "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/settings/providers/{providerId}/verify:

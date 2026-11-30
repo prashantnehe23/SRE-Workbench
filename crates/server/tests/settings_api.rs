@@ -680,3 +680,124 @@ async fn a_key_added_in_settings_works_at_once_without_a_restart() {
             .contains(OPENAI_KEY)
     );
 }
+
+#[tokio::test]
+async fn workbench_model_is_honoured_only_for_a_priced_model_of_a_provider_with_a_key() {
+    let both = [
+        ("OPENAI_API_KEY", "sk-env-openai-ZZZZ9999999"),
+        ("MISTRAL_API_KEY", MISTRAL_KEY),
+    ];
+    let with = |model: &'static str| {
+        let mut e = both.to_vec();
+        e.push(("WORKBENCH_MODEL", model));
+        e
+    };
+    let default_of = |w: &World| {
+        let (app, project) = (w.app.clone(), w.project.clone());
+        async move {
+            let (_, v, _) = call(
+                &app,
+                "GET",
+                &format!("/api/projects/{project}/model-config"),
+                None,
+            )
+            .await;
+            v["default"].clone()
+        }
+    };
+    let w = world(None, &with("mistral/mistral-large-latest")).await;
+    assert_eq!(
+        default_of(&w).await,
+        json!({"provider": "mistral", "model": "mistral-large-latest"})
+    );
+    // An unpriced model would put a call outside the cost cap: ignored, the usual default applies.
+    let w = world(None, &with("openai/gpt-9")).await;
+    assert_eq!(default_of(&w).await["model"], "gpt-4o-mini");
+    // Malformed, or for a provider with no key: ignored too.
+    let w = world(None, &with("nonsense")).await;
+    assert_eq!(default_of(&w).await["model"], "gpt-4o-mini");
+    let w = world(
+        None,
+        &[
+            ("OPENAI_API_KEY", "sk-env-openai-ZZZZ9999999"),
+            ("WORKBENCH_MODEL", "mistral/mistral-small-latest"),
+        ],
+    )
+    .await;
+    assert_eq!(default_of(&w).await["provider"], "openai");
+}
+
+#[tokio::test]
+async fn a_typed_key_that_a_project_still_relies_on_cannot_be_removed() {
+    let w = world(None, &[]).await;
+    call(
+        &w.app,
+        "PUT",
+        "/api/settings/providers/openai/key",
+        Some(json!({"api_key": OPENAI_KEY})),
+    )
+    .await;
+    call(
+        &w.app,
+        "PUT",
+        &uri(&w),
+        Some(json!({"default": {"provider": "openai", "model": "gpt-4o-mini"}, "stages": {}})),
+    )
+    .await;
+    let (s, v, _) = call(&w.app, "DELETE", "/api/settings/providers/openai/key", None).await;
+    assert_eq!(
+        (s, v["code"].as_str()),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{v}"
+    );
+    assert!(
+        v["message"].as_str().unwrap().contains("Demo")
+            || v["message"].as_str().unwrap().contains(&w.project),
+        "{v}"
+    );
+    // The key is still there and still works.
+    let (_, list, _) = call(&w.app, "GET", "/api/settings/providers", None).await;
+    assert_eq!(provider(&list, "openai")["key_set"], true);
+    // Pointing the project elsewhere frees it.
+    call(
+        &w.app,
+        "PUT",
+        "/api/settings/providers/mistral/key",
+        Some(json!({"api_key": MISTRAL_KEY})),
+    )
+    .await;
+    call(
+        &w.app,
+        "PUT",
+        &uri(&w),
+        Some(json!({"default": {"provider": "mistral", "model": "mistral-small-latest"}, "stages": {}})),
+    )
+    .await;
+    let (s, _, _) = call(&w.app, "DELETE", "/api/settings/providers/openai/key", None).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_typed_key_can_be_removed_when_the_environment_has_one_for_the_same_provider() {
+    let w = world(None, &[("OPENAI_API_KEY", "sk-env-openai-ZZZZ9999999")]).await;
+    call(
+        &w.app,
+        "PUT",
+        "/api/settings/providers/openai/key",
+        Some(json!({"api_key": OPENAI_KEY})),
+    )
+    .await;
+    call(
+        &w.app,
+        "PUT",
+        &uri(&w),
+        Some(json!({"default": {"provider": "openai", "model": "gpt-4o"}, "stages": {}})),
+    )
+    .await;
+    let (s, _, _) = call(&w.app, "DELETE", "/api/settings/providers/openai/key", None).await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "the project falls back to the environment's key"
+    );
+}

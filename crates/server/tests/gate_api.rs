@@ -383,9 +383,9 @@ fn recovery_at_startup_fails_stages_left_running_by_a_crash() {
 #[test]
 fn main_recovers_before_it_starts_listening_and_uses_the_workspace() {
     let main = include_str!("../src/main.rs");
-    // `startup` opens the workspace, recovers and builds the app; `main` must call it first.
+    // `startup_shared` opens the workspace, recovers and builds the app; `main` must call it first.
     let startup = main
-        .find("server::startup(")
+        .find("server::startup_shared(")
         .expect("main must call startup, which recovers");
     let listen = main.find("server::bind(").expect("main must bind");
     assert!(

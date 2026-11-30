@@ -116,3 +116,11 @@ pub fn set_model_config(
     )?;
     Ok(())
 }
+
+/// Every project's saved model configuration as `(project id, JSON)`.
+pub fn all_model_configs(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut stmt =
+        conn.prepare("SELECT project_id, config_json FROM model_config ORDER BY project_id")?;
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
+}

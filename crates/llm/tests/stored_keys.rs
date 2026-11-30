@@ -185,3 +185,28 @@ fn a_key_has_a_short_identifier_that_changes_with_the_key_and_reveals_nothing_of
     assert!(ida.chars().all(|c| c.is_ascii_hexdigit()));
     assert!(!"sk-stored-openai-aaaaaaaa".contains(&ida));
 }
+
+#[test]
+fn a_redirect_is_not_followed_so_the_key_never_goes_to_another_address() {
+    let elsewhere = Mock::start(vec![Reply::Json(200, r#"{"data":[]}"#.into())]);
+    let mock = Mock::start(vec![Reply::Redirect(format!(
+        "{}/models",
+        elsewhere.base_url
+    ))]);
+    let keys = keys_with("sk-stored-openai-999999");
+    let status = verify_key(
+        &profile_for(&mock),
+        keys.key(ProviderId::OpenAi).unwrap(),
+        false,
+    );
+    assert_eq!(
+        status,
+        KeyStatus::Unverified,
+        "a redirect is not an answer about the key"
+    );
+    assert_eq!(mock.requests().len(), 1);
+    assert!(
+        elsewhere.requests().is_empty(),
+        "the redirect target must never be contacted"
+    );
+}
