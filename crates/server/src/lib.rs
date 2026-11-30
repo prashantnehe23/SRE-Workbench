@@ -16,6 +16,7 @@ mod routes;
 mod service_view;
 mod simulations;
 mod slis;
+mod slo_options;
 mod stages;
 mod topology;
 pub mod ui;
@@ -167,6 +168,7 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
             "listComponents" => router.on(method, components::list),
             "getEvidence" => router.on(method, components::evidence),
             "getComponent" => router.on(method, components::get),
+            "getSloOptions" => router.on(method, slo_options::get),
             "createSimulation" => router.on(method, simulations::create),
             "getSimulation" => router.on(method, simulations::get),
             "updateRule" => router.on(method, components::update_rule),

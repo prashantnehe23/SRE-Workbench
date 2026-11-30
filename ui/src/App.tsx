@@ -6,6 +6,7 @@ import { type Route, routePath, useRoute } from "./router";
 import { STAGE_LABELS, STAGE_ORDER, STATUS_LABELS } from "./stages";
 import { BaselineScreen } from "./baseline/BaselineScreen";
 import { SliScreen } from "./sli/SliScreen";
+import { SloOptionsScreen } from "./slo/SloOptionsScreen";
 import { FmeaScreen } from "./fmea/FmeaScreen";
 import { ServiceViewScreen } from "./serviceview/ServiceViewScreen";
 import { JourneyView } from "./journey/JourneyView";
@@ -246,6 +247,8 @@ export default function App() {
               }
               onChanged={() => setStagesVersion((v) => v + 1)}
             />
+          ) : route.stage === "slo" && route.projectId ? (
+            <SloOptionsScreen api={api} projectId={route.projectId} />
           ) : route.stage === "baseline" && route.projectId ? (
             <BaselineScreen
               api={api}

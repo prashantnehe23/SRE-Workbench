@@ -148,15 +148,15 @@ pub async fn start(
 
 /// What a stage that asks the model needs: the model, the journey, the commit the code facts cite and
 /// where the cited code can be read. Without a model that is 503, so the message says what to set.
-struct ModelInputs {
-    models: std::sync::Arc<dyn crate::models::Models>,
-    model: crate::models::StageModel,
-    journey: sre_core::Id,
-    commit: String,
-    git: Option<pipeline::validator::GitSource>,
+pub(crate) struct ModelInputs {
+    pub(crate) models: std::sync::Arc<dyn crate::models::Models>,
+    pub(crate) model: crate::models::StageModel,
+    pub(crate) journey: sre_core::Id,
+    pub(crate) commit: String,
+    pub(crate) git: Option<pipeline::validator::GitSource>,
 }
 
-fn model_inputs(
+pub(crate) fn model_inputs(
     workspace: &dyn Workspace,
     project_id: &str,
     gate: &pipeline::gate::Gate,

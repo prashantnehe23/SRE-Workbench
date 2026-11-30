@@ -17,6 +17,7 @@ pub mod ratio;
 pub mod redact;
 pub mod schema;
 pub mod sli_menu;
+pub mod slo_options;
 
 pub use edges::{
     Affects, CallMode, Calls, Detects, Has, MeasuredAt, SupportedBy, Targets, Traverses,

@@ -628,6 +628,23 @@ pub fn get(
         .optional()?)
 }
 
+/// The most recent finished simulation of an SLI that has a report, if any.
+pub fn latest_done(
+    conn: &Connection,
+    project_id: &str,
+    sli_id: &str,
+) -> Result<Option<Simulation>, BaselineError> {
+    Ok(conn
+        .query_row(
+            "SELECT id, status, sli_id, config_json, baseline_json, origin, failure_reason FROM simulations \
+             WHERE project_id = ?1 AND sli_id = ?2 AND status = 'done' AND baseline_json IS NOT NULL \
+             ORDER BY started_at DESC, id DESC LIMIT 1",
+            params![project_id, sli_id],
+            row_to_simulation,
+        )
+        .optional()?)
+}
+
 /// Whether the project holds any simulation, and so any synthetic data (R8).
 pub fn has_simulations(conn: &Connection, project_id: &str) -> Result<bool, BaselineError> {
     let n: i64 = conn.query_row(

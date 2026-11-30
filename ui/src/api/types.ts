@@ -28,3 +28,5 @@ export type SliList = Schemas["SliList"];
 export type SliView = Schemas["SliView"];
 export type Simulation = Schemas["Simulation"];
 export type Baseline = Schemas["Baseline"];
+export type SloOptions = Schemas["SloOptions"];
+export type SloOption = Schemas["SloOption"];

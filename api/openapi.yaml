@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.5.0
+  version: 0.5.1
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -779,9 +779,17 @@ paths:
     get:
       operationId: getSloOptions
       summary: Cautious, balanced and ambitious targets for an approved SLI
-      description: Computed from the SLI's baseline; `simulation_id` picks a particular simulation.
+      description: |
+        Computed in `core` from the SLI's baseline; `simulation_id` picks a particular simulation,
+        otherwise the latest finished one is used. The targets are on a ladder of familiar values:
+        balanced is the highest the baseline still meets, cautious the highest it meets using half
+        its budget or less, ambitious the next one up, which it would miss. A model, when one is
+        configured, only adds words to `explanation`; every number in it is written by code, and
+        the options are the same with no model (R3). The SLI must be approved (409
+        `sli_not_approved`) and have a finished baseline (409 `conflict`). Everything here comes
+        from a synthetic baseline (R8): `requires_production_observation` is true unless imported
+        telemetry for the SLI also exists.
       tags: [slos]
-      x-status: contract-only
       parameters:
         - {name: simulation_id, in: query, required: false, schema: {type: string}}
       responses:
@@ -792,13 +800,16 @@ paths:
               schema: {$ref: "#/components/schemas/SloOptions"}
               example:
                 sli_id: "sli:payment-availability"
+                simulation_id: sim1
                 origin: synthetic
                 requires_production_observation: true
                 options:
-                  - {name: cautious, target: 0.99, budget_events: 100, budget_minutes: 432, baseline_outcome: {met: true, ratio: 0.994, budget_consumed_ratio: 0.6}}
-                  - {name: balanced, target: 0.995, budget_events: 50, budget_minutes: 216, baseline_outcome: {met: false, ratio: 0.994, budget_consumed_ratio: 1.2}}
-                  - {name: ambitious, target: 0.999, budget_events: 10, budget_minutes: 43.2, baseline_outcome: {met: false, ratio: 0.994, budget_consumed_ratio: 6.0}}
-                explanation: Based on a synthetic baseline; observe production before committing.
+                  - {name: cautious, target: 0.95, budget_events: 500, budget_minutes: 2160, baseline_outcome: {met: true, ratio: 0.994, budget_consumed_ratio: 0.12}}
+                  - {name: balanced, target: 0.99, budget_events: 100, budget_minutes: 432, baseline_outcome: {met: true, ratio: 0.994, budget_consumed_ratio: 0.6}}
+                  - {name: ambitious, target: 0.995, budget_events: 50, budget_minutes: 216, baseline_outcome: {met: false, ratio: 0.994, budget_consumed_ratio: 1.2}}
+                explanation: "These targets come from a synthetic baseline of 10000 simulated requests (99.4% good). A synthetic baseline is not production: observe production for a period before committing to any of them."
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/projects/{projectId}/simulations:
@@ -1595,9 +1606,10 @@ components:
     SloOptions:
       type: object
       additionalProperties: false
-      required: [sli_id, origin, requires_production_observation, options, explanation]
+      required: [sli_id, simulation_id, origin, requires_production_observation, options, explanation]
       properties:
         sli_id: {type: string}
+        simulation_id: {type: string, description: The baseline simulation the options were worked out from.}
         origin: {$ref: "#/components/schemas/Origin"}
         requires_production_observation: {type: boolean}
         options: {type: array, minItems: 3, maxItems: 3, items: {$ref: "#/components/schemas/SloOption"}}

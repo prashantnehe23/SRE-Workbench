@@ -499,7 +499,15 @@ export interface paths {
         };
         /**
          * Cautious, balanced and ambitious targets for an approved SLI
-         * @description Computed from the SLI's baseline; `simulation_id` picks a particular simulation.
+         * @description Computed in `core` from the SLI's baseline; `simulation_id` picks a particular simulation,
+         *     otherwise the latest finished one is used. The targets are on a ladder of familiar values:
+         *     balanced is the highest the baseline still meets, cautious the highest it meets using half
+         *     its budget or less, ambitious the next one up, which it would miss. A model, when one is
+         *     configured, only adds words to `explanation`; every number in it is written by code, and
+         *     the options are the same with no model (R3). The SLI must be approved (409
+         *     `sli_not_approved`) and have a finished baseline (409 `conflict`). Everything here comes
+         *     from a synthetic baseline (R8): `requires_production_observation` is true unless imported
+         *     telemetry for the SLI also exists.
          */
         get: operations["getSloOptions"];
         put?: never;
@@ -1261,6 +1269,8 @@ export interface components {
         };
         SloOptions: {
             sli_id: string;
+            /** @description The baseline simulation the options were worked out from. */
+            simulation_id: string;
             origin: components["schemas"]["Origin"];
             requires_production_observation: boolean;
             options: components["schemas"]["SloOption"][];
@@ -3490,11 +3500,23 @@ export interface operations {
                     /**
                      * @example {
                      *       "sli_id": "sli:payment-availability",
+                     *       "simulation_id": "sim1",
                      *       "origin": "synthetic",
                      *       "requires_production_observation": true,
                      *       "options": [
                      *         {
                      *           "name": "cautious",
+                     *           "target": 0.95,
+                     *           "budget_events": 500,
+                     *           "budget_minutes": 2160,
+                     *           "baseline_outcome": {
+                     *             "met": true,
+                     *             "ratio": 0.994,
+                     *             "budget_consumed_ratio": 0.12
+                     *           }
+                     *         },
+                     *         {
+                     *           "name": "balanced",
                      *           "target": 0.99,
                      *           "budget_events": 100,
                      *           "budget_minutes": 432,
@@ -3505,7 +3527,7 @@ export interface operations {
                      *           }
                      *         },
                      *         {
-                     *           "name": "balanced",
+                     *           "name": "ambitious",
                      *           "target": 0.995,
                      *           "budget_events": 50,
                      *           "budget_minutes": 216,
@@ -3514,25 +3536,16 @@ export interface operations {
                      *             "ratio": 0.994,
                      *             "budget_consumed_ratio": 1.2
                      *           }
-                     *         },
-                     *         {
-                     *           "name": "ambitious",
-                     *           "target": 0.999,
-                     *           "budget_events": 10,
-                     *           "budget_minutes": 43.2,
-                     *           "baseline_outcome": {
-                     *             "met": false,
-                     *             "ratio": 0.994,
-                     *             "budget_consumed_ratio": 6
-                     *           }
                      *         }
                      *       ],
-                     *       "explanation": "Based on a synthetic baseline; observe production before committing."
+                     *       "explanation": "These targets come from a synthetic baseline of 10000 simulated requests (99.4% good). A synthetic baseline is not production: observe production for a period before committing to any of them."
                      *     }
                      */
                     "application/json": components["schemas"]["SloOptions"];
                 };
             };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
