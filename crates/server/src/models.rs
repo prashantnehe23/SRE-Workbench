@@ -161,3 +161,54 @@ impl Models for FixedModels {
         Redactor::standard()
     }
 }
+
+/// What `main` uses: keys and each project's model choice come from Settings (and, for keys, the
+/// environment), resolved on every call, so a key added or a model changed applies at once. Every
+/// provider handed out is [`Metered`] for one stage of one run (R14).
+pub struct StoredModels {
+    settings: Arc<crate::settings::SettingsService>,
+}
+
+impl StoredModels {
+    pub fn new(settings: Arc<crate::settings::SettingsService>) -> Self {
+        Self { settings }
+    }
+}
+
+impl Models for StoredModels {
+    fn for_stage(
+        &self,
+        engine: &Arc<StageEngine>,
+        run_id: &str,
+        stage: Stage,
+    ) -> Result<StageModel, ModelsError> {
+        let choice = self
+            .settings
+            .choice_for(engine.project_id(), stage)
+            .map_err(|e| ModelsError(e.to_string()))?
+            .ok_or_else(|| {
+                ModelsError(
+                    "no model is configured: add an API key in Settings, or set OPENAI_API_KEY or \
+                     MISTRAL_API_KEY and restart the server"
+                        .into(),
+                )
+            })?;
+        let inner = choice
+            .build(&self.settings.keys())
+            .map_err(|e| ModelsError(e.to_string()))?;
+        Ok(StageModel {
+            provider: Arc::new(Metered::new(
+                inner,
+                self.settings.prices().clone(),
+                engine.clone(),
+                run_id,
+                stage,
+            )),
+            model: choice.model,
+        })
+    }
+
+    fn redactor(&self) -> Redactor {
+        self.settings.redactor()
+    }
+}

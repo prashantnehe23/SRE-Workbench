@@ -22,6 +22,33 @@ const fn r(method: &'static str, path: &'static str, operation_id: &'static str)
 
 /// Every operation in the API contract.
 pub const ROUTES: &[Route] = &[
+    r("GET", "/api/settings/providers", "listProviders"),
+    r("GET", "/api/settings/models", "getModelCatalogue"),
+    r(
+        "PUT",
+        "/api/settings/providers/{providerId}/key",
+        "putProviderKey",
+    ),
+    r(
+        "DELETE",
+        "/api/settings/providers/{providerId}/key",
+        "deleteProviderKey",
+    ),
+    r(
+        "POST",
+        "/api/settings/providers/{providerId}/verify",
+        "verifyProviderKey",
+    ),
+    r(
+        "GET",
+        "/api/projects/{projectId}/model-config",
+        "getModelConfig",
+    ),
+    r(
+        "PUT",
+        "/api/projects/{projectId}/model-config",
+        "putModelConfig",
+    ),
     r("GET", "/api/projects", "listProjects"),
     r("POST", "/api/projects", "createProject"),
     r("GET", "/api/projects/{projectId}", "getProject"),

@@ -434,6 +434,11 @@ impl StageEngine {
         self
     }
 
+    /// The project this engine is limited to, if it was built with one.
+    pub fn project_id(&self) -> Option<&str> {
+        self.project.as_deref()
+    }
+
     /// The graph store the engine writes facts to.
     pub fn graph(&self) -> &Arc<dyn GraphStore> {
         &self.graph

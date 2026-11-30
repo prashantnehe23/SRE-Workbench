@@ -42,6 +42,12 @@ impl ProviderId {
 pub struct Secret(String);
 
 impl Secret {
+    /// A key typed by a person. `None` if it is blank. Surrounding whitespace is trimmed.
+    pub fn new(value: &str) -> Option<Secret> {
+        let v = value.trim();
+        (!v.is_empty()).then(|| Secret(v.to_owned()))
+    }
+
     pub fn expose(&self) -> &str {
         &self.0
     }

@@ -14,6 +14,8 @@ mod projects;
 mod protect;
 mod routes;
 mod service_view;
+pub mod settings;
+mod settings_http;
 mod simulations;
 mod slis;
 mod slo_options;
@@ -156,6 +158,13 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
             "getServiceView" => router.on(method, service_view::get),
             "overrideServiceLabel" => router.on(method, service_view::override_label),
             "listStages" => router.on(method, stages::list),
+            "listProviders" => router.on(method, settings_http::providers),
+            "getModelCatalogue" => router.on(method, settings_http::catalogue),
+            "putProviderKey" => router.on(method, settings_http::put_key),
+            "deleteProviderKey" => router.on(method, settings_http::delete_key),
+            "verifyProviderKey" => router.on(method, settings_http::verify),
+            "getModelConfig" => router.on(method, settings_http::get_model_config),
+            "putModelConfig" => router.on(method, settings_http::put_model_config),
             "startStage" => router.on(method, stages::start),
             "approveStage" => router.on(method, stages::approve),
             "rejectStage" => router.on(method, stages::reject),

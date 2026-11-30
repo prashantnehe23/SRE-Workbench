@@ -98,6 +98,11 @@ pub trait Workspace: Send + Sync {
         None
     }
 
+    /// Model settings (keys, catalogue, per-project choice), or `None` for a workspace without them.
+    fn settings(&self) -> Option<Arc<crate::settings::SettingsService>> {
+        None
+    }
+
     fn list_projects(&self) -> Result<Vec<ProjectRow>, WorkspaceError> {
         Ok(Vec::new())
     }
@@ -149,6 +154,7 @@ pub struct FsWorkspace {
     gates: Mutex<HashMap<String, Arc<Gate>>>,
     repos: Mutex<HashMap<String, PathBuf>>,
     models: Mutex<Option<Arc<dyn Models>>>,
+    settings: Mutex<Option<Arc<crate::settings::SettingsService>>>,
 }
 
 fn is_safe_id(id: &str) -> bool {
@@ -184,6 +190,7 @@ impl FsWorkspace {
             gates: Mutex::new(HashMap::new()),
             repos: Mutex::new(HashMap::new()),
             models: Mutex::new(None),
+            settings: Mutex::new(None),
         })
     }
 
@@ -201,6 +208,15 @@ impl FsWorkspace {
     /// Say which model the server asks (`main` passes [`EnvModels`](crate::models::EnvModels)).
     pub fn set_models(&self, models: Arc<dyn Models>) -> Result<(), WorkspaceError> {
         *Self::lock(&self.models)? = Some(models);
+        Ok(())
+    }
+
+    /// Say where model settings are read and written.
+    pub fn set_settings(
+        &self,
+        settings: Arc<crate::settings::SettingsService>,
+    ) -> Result<(), WorkspaceError> {
+        *Self::lock(&self.settings)? = Some(settings);
         Ok(())
     }
 
@@ -307,6 +323,10 @@ impl Workspace for FsWorkspace {
 
     fn models(&self) -> Option<Arc<dyn Models>> {
         self.models.lock().ok().and_then(|m| m.clone())
+    }
+
+    fn settings(&self) -> Option<Arc<crate::settings::SettingsService>> {
+        self.settings.lock().ok().and_then(|s| s.clone())
     }
 
     fn list_projects(&self) -> Result<Vec<ProjectRow>, WorkspaceError> {
