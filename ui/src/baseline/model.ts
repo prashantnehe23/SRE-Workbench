@@ -21,3 +21,8 @@ export function ratioSentence(b: Baseline): string {
 export function thresholdText(value: number, unit: string | undefined): string {
   return unit ? `${value} ${unit}` : String(value);
 }
+
+/** Milliseconds for display: whole numbers, or one decimal under ten. `48 ms`, `9.5 ms`. */
+export function msText(ms: number): string {
+  return ms < 10 ? `${Number(ms.toFixed(1))} ms` : `${Math.round(ms)} ms`;
+}

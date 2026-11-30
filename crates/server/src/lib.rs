@@ -155,6 +155,7 @@ pub fn app_with_workspace(redactor: Arc<Redactor>, workspace: Arc<dyn Workspace>
             "updateFmeaScores" => router.on(method, fmea::update_scores),
             "getServiceView" => router.on(method, service_view::get),
             "overrideServiceLabel" => router.on(method, service_view::override_label),
+            "listStages" => router.on(method, stages::list),
             "startStage" => router.on(method, stages::start),
             "approveStage" => router.on(method, stages::approve),
             "rejectStage" => router.on(method, stages::reject),

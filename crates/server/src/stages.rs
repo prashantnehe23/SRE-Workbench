@@ -347,3 +347,47 @@ fn gate_error(e: GateError) -> Box<ApiError> {
         GateError::Stage(_) => ApiError::internal(),
     })
 }
+
+/// `listStages`: where each of the nine stages stands in the project's current run, in pipeline
+/// order. A project with no run yet has nine pending stages. Every stage screen reads this to know
+/// whether its edit and approve controls apply.
+pub async fn list(
+    State(ws): State<Arc<dyn Workspace>>,
+    Path(project_id): Path<String>,
+) -> Response {
+    let r = tokio::task::spawn_blocking(move || -> Result<Value, Box<ApiError>> {
+        let states = match ws.project_gate(&project_id) {
+            Ok((gate, run_id)) => {
+                let states = gate
+                    .engine()
+                    .stages(&run_id)
+                    .map_err(|_| Box::new(ApiError::internal()))?;
+                states
+                    .iter()
+                    .map(|s| state_json(&run_id, s))
+                    .collect::<Vec<_>>()
+            }
+            // The project exists but has not started a run: nothing has happened yet.
+            Err(WorkspaceError::NoRun(_)) => pipeline::stage::ORDER
+                .iter()
+                .map(|stage| {
+                    json!({
+                        "stage": pipeline::stage::stage_str(*stage),
+                        "run_id": Value::Null,
+                        "status": "pending",
+                        "failure_reason": Value::Null,
+                        "updated_at": Value::Null,
+                    })
+                })
+                .collect(),
+            Err(e) => return Err(workspace_error(e)),
+        };
+        Ok(json!({"stages": states}))
+    })
+    .await;
+    match r {
+        Ok(Ok(v)) => (StatusCode::OK, Json(v)).into_response(),
+        Ok(Err(e)) => (*e).into_response(),
+        Err(_) => ApiError::internal().into_response(),
+    }
+}

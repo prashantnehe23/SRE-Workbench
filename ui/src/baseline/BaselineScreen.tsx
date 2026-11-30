@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ApiError, Simulation, SliList } from "../api/types";
 import { asApiError, ok, useLoad } from "../load";
-import { ratioSentence, ratioText, thresholdText } from "./model";
+import { msText, ratioSentence, ratioText, thresholdText } from "./model";
 
 const POLL_MS = 1000;
 
@@ -19,14 +19,14 @@ function Synthetic() {
   return <span className="tag synthetic-tag">synthetic</span>;
 }
 
-function Report({ sim }: { sim: Simulation }) {
+function Report({ sim, sliName }: { sim: Simulation; sliName: string }) {
   const b = sim.baseline;
   if (!b) return null;
   const unit = b.threshold?.unit;
   return (
     <section aria-label="Baseline report">
       <h3>
-        Baseline <Synthetic />
+        Baseline of {sliName} <Synthetic />
       </h3>
       <p className="muted">{sim.basis}</p>
       <p>{ratioSentence(b)}</p>
@@ -47,9 +47,9 @@ function Report({ sim }: { sim: Simulation }) {
         </thead>
         <tbody>
           <tr>
-            <td>{b.p50_ms} ms</td>
-            <td>{b.p95_ms} ms</td>
-            <td>{b.p99_ms} ms</td>
+            <td>{msText(b.p50_ms)}</td>
+            <td>{msText(b.p95_ms)}</td>
+            <td>{msText(b.p99_ms)}</td>
           </tr>
         </tbody>
       </table>
@@ -131,7 +131,10 @@ export function BaselineScreen({
   const [error, setError] = useState<ApiError | null>(null);
   const [sim, setSim] = useState<Simulation | null>(null);
 
-  const chosen = sliId || approved[0]?.sli.id || "";
+  // The SLI of the simulation on show wins, so the picker and the report always agree.
+  const shown =
+    sim && approved.some((s) => s.sli.id === sim.sli_id) ? sim.sli_id : "";
+  const chosen = sliId || shown || approved[0]?.sli.id || "";
 
   // Follow the simulation named in the address until it is no longer running.
   useEffect(() => {
@@ -256,7 +259,15 @@ export function BaselineScreen({
           {sim.failure_reason ?? "no reason was given"}
         </p>
       )}
-      {sim?.status === "done" && <Report sim={sim} />}
+      {sim?.status === "done" && (
+        <Report
+          sim={sim}
+          sliName={
+            approved.find((s) => s.sli.id === sim.sli_id)?.sli.name ??
+            sim.sli_id
+          }
+        />
+      )}
     </section>
   );
 }

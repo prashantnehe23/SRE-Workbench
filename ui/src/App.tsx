@@ -248,7 +248,13 @@ export default function App() {
               onChanged={() => setStagesVersion((v) => v + 1)}
             />
           ) : route.stage === "slo" && route.projectId ? (
-            <SloOptionsScreen api={api} projectId={route.projectId} />
+            <SloOptionsScreen
+              api={api}
+              projectId={route.projectId}
+              onGoToBaseline={() =>
+                navigate({ projectId: route.projectId, stage: "baseline" })
+              }
+            />
           ) : route.stage === "baseline" && route.projectId ? (
             <BaselineScreen
               api={api}

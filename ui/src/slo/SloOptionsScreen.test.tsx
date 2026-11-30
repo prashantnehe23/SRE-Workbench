@@ -165,6 +165,9 @@ describe("SLO options screen", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("run a baseline first");
     expect(screen.queryAllByRole("article")).toHaveLength(0);
+    // And it says what to do about it.
+    fireEvent.click(screen.getByRole("button", { name: "Go to the baseline" }));
+    expect(window.location.pathname).toBe("/projects/p1/stages/baseline");
   });
 
   it("says so when there are no approved SLIs", async () => {

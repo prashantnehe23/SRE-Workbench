@@ -96,7 +96,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Status of all nine stages in the current run */
+        /**
+         * Status of all nine stages in the current run
+         * @description A project that has not started a run has nine `pending` stages with a null `run_id`. The UI's
+         *     stage menu and every stage screen's edit and approve controls read this.
+         */
         get: operations["listStages"];
         put?: never;
         post?: never;

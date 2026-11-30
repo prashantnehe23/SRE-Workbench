@@ -27,7 +27,7 @@ async fn send(
     (status, headers, json)
 }
 
-const API: &str = "/api/projects/p1/stages";
+const API: &str = "/api/projects/p1/slos";
 
 #[tokio::test]
 async fn loopback_host_names_are_accepted() {
@@ -208,11 +208,11 @@ async fn an_absolute_form_or_http2_authority_is_checked_like_a_host_header() {
         ("http://evil.example/api/projects", StatusCode::FORBIDDEN),
         ("http://evil.example:7878/", StatusCode::FORBIDDEN),
         (
-            "http://127.0.0.1:7878/api/projects/p1/stages",
+            "http://127.0.0.1:7878/api/projects/p1/slos",
             StatusCode::NOT_IMPLEMENTED,
         ),
         (
-            "http://localhost/api/projects/p1/stages",
+            "http://localhost/api/projects/p1/slos",
             StatusCode::NOT_IMPLEMENTED,
         ),
     ] {

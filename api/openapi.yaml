@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.5.1
+  version: 0.5.2
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -368,8 +368,10 @@ paths:
     get:
       operationId: listStages
       summary: Status of all nine stages in the current run
+      description: |
+        A project that has not started a run has nine `pending` stages with a null `run_id`. The UI's
+        stage menu and every stage screen's edit and approve controls read this.
       tags: [stages]
-      x-status: contract-only
       responses:
         "200":
           description: One entry per stage, in pipeline order.

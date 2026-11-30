@@ -68,9 +68,11 @@ function Options({ value }: { value: SloOptions }) {
 export function SloOptionsScreen({
   api,
   projectId,
+  onGoToBaseline,
 }: {
   api: ApiClient;
   projectId: string;
+  onGoToBaseline: () => void;
 }) {
   const slis = useLoad<SliList>(`slo-slis:${projectId}`, () =>
     ok(
@@ -123,7 +125,18 @@ export function SloOptionsScreen({
         </label>
       )}
       {chosen && options.state === "loading" && <p>Working out the options…</p>}
-      {chosen && options.state === "error" && <Problem error={options.error} />}
+      {chosen && options.state === "error" && (
+        <>
+          <Problem error={options.error} />
+          {options.error.code === "conflict" && (
+            <p>
+              <button type="button" onClick={onGoToBaseline}>
+                Go to the baseline
+              </button>
+            </p>
+          )}
+        </>
+      )}
       {chosen && options.state === "ready" && <Options value={options.value} />}
     </section>
   );

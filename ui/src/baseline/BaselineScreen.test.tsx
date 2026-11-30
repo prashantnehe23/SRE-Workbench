@@ -282,4 +282,78 @@ describe("Baseline screen", () => {
     expect(await screen.findByText(/No approved SLIs yet/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Run baseline" })).toBeNull();
   });
+
+  it("follows the SLI of the simulation it shows and names it in the report", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/projects/p1/stages/baseline/simulations/sim1",
+    );
+    // The second approved SLI is the one that run belongs to.
+    mockApi((url, method) => {
+      const p = url.pathname;
+      if (p === "/api/projects")
+        return {
+          status: 200,
+          body: {
+            projects: [
+              {
+                id: "p1",
+                name: "Demo",
+                created_at: 1,
+                contains_synthetic_data: true,
+              },
+            ],
+          },
+        };
+      if (p === "/api/projects/p1/stages")
+        return { status: 200, body: example("listStages") };
+      if (p === "/api/projects/p1/slis" && method === "GET") {
+        const two = slis()
+          .slice(0, 1)
+          .concat(
+            slis()
+              .slice(0, 1)
+              .map((c) => ({
+                ...c,
+                sli: { ...c.sli, id: "sli:z.second", name: "Second SLI" },
+              })),
+          );
+        return { status: 200, body: { slis: two } };
+      }
+      if (p === "/api/projects/p1/simulations/sim1")
+        return { status: 200, body: finished({ sli_id: "sli:z.second" }) };
+      return undefined;
+    });
+    render(<App />);
+    const report = await screen.findByRole(
+      "region",
+      { name: "Baseline report" },
+      { timeout: 5000 },
+    );
+    expect(
+      within(report).getByRole("heading", { name: /Second SLI/ }),
+    ).toBeTruthy();
+    expect((screen.getByLabelText("SLI") as HTMLSelectElement).value).toBe(
+      "sli:z.second",
+    );
+  });
+
+  it("shows percentiles as whole milliseconds, or one decimal under ten", async () => {
+    const sim = finished();
+    sim.baseline.p50_ms = 48.063;
+    sim.baseline.p95_ms = 93.503;
+    sim.baseline.p99_ms = 9.46;
+    api({ sim });
+    render(<App />);
+    await run();
+    const table = await screen.findByRole(
+      "table",
+      { name: "Latency percentiles" },
+      { timeout: 5000 },
+    );
+    expect(within(table).getByText("48 ms")).toBeTruthy();
+    expect(within(table).getByText("94 ms")).toBeTruthy();
+    expect(within(table).getByText("9.5 ms")).toBeTruthy();
+  });
 });
