@@ -242,6 +242,7 @@ tr.fact[data-trust="proposed"] > td:not(.computed-cell) { background: var(--ai-s
 .pill { display: inline-flex; align-items: center; font-size: 0.8rem; font-weight: 600; border-radius: 4px; padding: 0.1rem 0.5rem; background: var(--surface-2); color: var(--text-2); }
 .pill.ok { background: var(--done-bg); color: var(--done-fg); }
 .pill.wait { background: var(--warn-bg); color: var(--warn-fg); }
-.blockers { margin: 0; padding-left: 1.2rem; color: var(--warn-fg); }
+.blockers { margin: 0; padding-left: 1.2rem; color: var(--bad-fg); }
+.warnings { margin: 0; padding-left: 1.2rem; color: var(--warn-fg); }
 .gate-fields { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: flex-end; margin: 0.4rem 0 0.6rem; }
 .gate-fields label { flex-direction: column; align-items: stretch; gap: 0.25rem; }

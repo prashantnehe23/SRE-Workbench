@@ -78,6 +78,9 @@ export function twoProjectsApi(stageStatuses?: Record<string, string[]>): MockAp
   ];
   return mockApi((url) => {
     if (url.pathname === "/api/projects") return { status: 200, body: projects };
+    // These tests set stage statuses of their own; the contract's example gates would contradict
+    // them, so no gate is known and the menu shows what the stages say (S13.2).
+    if (/^\/api\/projects\/[^/]+\/steps$/.test(url.pathname)) return { status: 200, body: { steps: [] } };
     // The top bar names the journey in focus (S13.1).
     if (/^\/api\/projects\/[^/]+\/journey$/.test(url.pathname)) return { status: 200, body: example("getJourney") };
     const match = url.pathname.match(/^\/api\/projects\/([^/]+)\/stages$/);

@@ -511,8 +511,8 @@ paths:
               schema: {$ref: "#/components/schemas/StepGateList"}
               example:
                 steps:
-                  - {step: journey, label: Journey, gate: null, stages: [journey], awaiting: [], remaining: [], passed: true, approvable: false, blockers: []}
-                  - {step: topology, label: Topology, gate: 1, stages: [topology, code, service_view], awaiting: [], remaining: [], passed: true, approvable: false, blockers: []}
+                  - {step: journey, label: Journey, gate: null, stages: [journey], awaiting: [], remaining: [], passed: true, approvable: false, blockers: [], warnings: []}
+                  - {step: topology, label: Topology, gate: 1, stages: [topology, code, service_view], awaiting: [], remaining: [], passed: true, approvable: false, blockers: [], warnings: []}
                   - step: fmea
                     label: Failure modes
                     gate: 2
@@ -520,9 +520,10 @@ paths:
                     awaiting: [fmea]
                     remaining: []
                     passed: false
-                    approvable: false
-                    blockers:
-                      - {code: proposed_facts, message: "2 failure modes are still proposed: verify or reject them first.", count: 2, stage: fmea}
+                    approvable: true
+                    blockers: []
+                    warnings:
+                      - {code: unchecked_facts, message: "2 failure modes are proposed and not checked; approving accepts them as they stand.", count: 2, stage: fmea}
                   - step: sli
                     label: SLIs
                     gate: 3
@@ -533,6 +534,7 @@ paths:
                     approvable: false
                     blockers:
                       - {code: previous_gate, message: Gate 2 (Failure modes) must be passed first., count: null, stage: null}
+                    warnings: []
                   - step: slo
                     label: SLOs
                     gate: 4
@@ -543,6 +545,7 @@ paths:
                     approvable: false
                     blockers:
                       - {code: previous_gate, message: Gate 3 (SLIs) must be passed first., count: null, stage: null}
+                    warnings: []
         "404": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
@@ -572,7 +575,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/StepGate"}
-              example: {step: journey, label: Journey, gate: null, stages: [journey], awaiting: [], remaining: [], passed: true, approvable: false, blockers: []}
+              example: {step: journey, label: Journey, gate: null, stages: [journey], awaiting: [], remaining: [], passed: true, approvable: false, blockers: [], warnings: []}
         "400": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
@@ -1666,7 +1669,8 @@ components:
       properties:
         code:
           type: string
-          enum: [previous_gate, stage_not_run, stage_running, stage_failed, proposed_facts, no_approved_sli, no_baseline, no_slo]
+          enum: [previous_gate, stage_not_run, stage_running, stage_failed, proposed_facts, unchecked_facts, no_approved_sli, no_baseline, no_slo]
+          description: "`unchecked_facts` appears only in `warnings`: proposed facts no screen can clear yet, approved as they stand."
         message: {type: string, description: One sentence a person can act on.}
         count: {type: [integer, "null"], minimum: 0}
         stage:
@@ -1676,7 +1680,7 @@ components:
     StepGate:
       type: object
       additionalProperties: false
-      required: [step, label, gate, stages, awaiting, remaining, passed, approvable, blockers]
+      required: [step, label, gate, stages, awaiting, remaining, passed, approvable, blockers, warnings]
       properties:
         step: {$ref: "#/components/schemas/StepId"}
         label: {type: string}
@@ -1686,7 +1690,8 @@ components:
         remaining: {type: array, items: {$ref: "#/components/schemas/Stage"}, description: Stages of the step not yet run or approved, after the waiting ones.}
         passed: {type: boolean}
         approvable: {type: boolean, description: Something is waiting and nothing blocks it.}
-        blockers: {type: array, items: {$ref: "#/components/schemas/StepBlocker"}}
+        blockers: {type: array, items: {$ref: "#/components/schemas/StepBlocker"}, description: "What stops approving now. A proposed fact blocks only if a person can clear it on screen (a rule, an SLI; failure modes from S13.7)."}
+        warnings: {type: array, items: {$ref: "#/components/schemas/StepBlocker"}, description: Proposed facts nothing on screen can clear yet; approving accepts them as they stand.}
     StepGateList:
       type: object
       additionalProperties: false

@@ -41,6 +41,7 @@ export function GateCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const why = useId();
+  const needName = useId();
   // While the gate is read again after a change, keep showing the last answer.
   const last = useRef<StepGate | undefined>(undefined);
   if (loaded.state === "ready") last.current = loaded.value;
@@ -94,12 +95,22 @@ export function GateCard({
           ))}
         </ul>
       )}
+      {!g.passed && g.warnings.length > 0 && (
+        <ul className="warnings" aria-label="Accepted as they stand if you approve">
+          {g.warnings.map((w, i) => (
+            <li key={`${w.code}:${i}`} data-code={w.code}>
+              {w.message}
+            </li>
+          ))}
+        </ul>
+      )}
       {!g.passed && g.remaining.length > 0 && g.awaiting.length > 0 && (
         <p className="muted">Then still to run in this step: {stages(g.remaining)}.</p>
       )}
       {step === "slo" ? (
         <p className="muted">
-          SLOs are agreed on this screen, each with its named approvers. The gate passes when every approved SLI has one.
+          SLOs are agreed on this screen, each with its named approvers. The gate passes when every approved SLI has
+          one.
         </p>
       ) : (
         !g.passed && (
@@ -136,10 +147,16 @@ export function GateCard({
               type="submit"
               className="primary"
               disabled={!g.approvable || busy || !name.trim()}
-              aria-describedby={g.blockers.length > 0 ? why : undefined}
+              aria-describedby={g.blockers.length > 0 ? why : !name.trim() ? needName : undefined}
             >
-              Approve
+              {g.gate === null ? "Approve the journey" : `Approve ${g.label.toLowerCase()}`}
             </button>
+            {g.blockers.length === 0 && !name.trim() && (
+              <span id={needName} className="muted">
+                {" "}
+                Enter your name to approve.
+              </span>
+            )}
           </form>
         )
       )}

@@ -153,23 +153,22 @@ fn nothing_to_approve_says_why() {
 }
 
 #[test]
-fn a_proposed_fact_blocks_the_gate_and_says_how_many() {
+fn a_proposed_fact_a_person_can_clear_blocks_the_gate_and_says_how_many() {
     let w = world();
     w.run(Stage::Journey, vec![]);
     w.approve(Stage::Journey);
     w.run(
         Stage::Topology,
         vec![
-            node(NodeKind::Service, "service:a"),
-            node(NodeKind::Service, "service:b"),
+            node(NodeKind::Rule, "rule:a"),
+            node(NodeKind::Rule, "rule:b"),
+            node(NodeKind::Service, "service:c"),
         ],
     );
-    // One of the two services is still only proposed: the validator did not confirm it.
+    // One rule is still only proposed: the validator did not confirm it, and a person can edit or
+    // reject a rule on screen (owner decision, 30 Nov 2026: only clearable facts block).
     w.graph
-        .set_status(
-            &FactKey::Node(Id::new("service:b").unwrap()),
-            Status::Proposed,
-        )
+        .set_status(&FactKey::Node(Id::new("rule:b").unwrap()), Status::Proposed)
         .unwrap();
     let t = w.gate_of(StepId::Topology);
     assert_eq!(t.awaiting, vec![Stage::Topology]);
@@ -179,7 +178,7 @@ fn a_proposed_fact_blocks_the_gate_and_says_how_many() {
     assert_eq!(t.blockers[0].count, Some(1));
     assert_eq!(
         t.blockers[0].message,
-        "1 service is still proposed: verify or reject it first."
+        "1 rule is still proposed: edit or reject it first."
     );
     let err = approve_step(
         &w.gate,
@@ -190,12 +189,61 @@ fn a_proposed_fact_blocks_the_gate_and_says_how_many() {
     )
     .unwrap_err();
     assert!(
-        matches!(err, StepError::Blocked(ref m) if m.contains("1 service is still proposed")),
+        matches!(err, StepError::Blocked(ref m) if m.contains("1 rule is still proposed")),
         "{err:?}"
     );
     assert_eq!(
         w.engine().status(RUN, Stage::Topology).unwrap().status,
         pipeline::stage::StageStatus::AwaitingApproval
+    );
+}
+
+#[test]
+fn a_proposed_fact_nobody_can_clear_on_screen_is_a_warning_not_a_blocker() {
+    let w = world();
+    // Journey steps stay proposed until the journey is approved (S1.2): no screen verifies them.
+    w.engine().start(RUN, Stage::Journey, 2).unwrap();
+    let mut step = node(NodeKind::Step, "step:p1:1");
+    step.body["envelope"]["stage"] = serde_json::to_value(Stage::Journey).unwrap();
+    w.engine()
+        .complete(
+            RUN,
+            Stage::Journey,
+            &Batch {
+                nodes: vec![step.clone(), {
+                    let mut s2 = node(NodeKind::Step, "step:p1:2");
+                    s2.body["envelope"]["stage"] = serde_json::to_value(Stage::Journey).unwrap();
+                    s2
+                }],
+                edges: vec![],
+            },
+            3,
+        )
+        .unwrap();
+    let j = w.gate_of(StepId::Journey);
+    assert!(j.approvable && j.blockers.is_empty(), "{:?}", j.blockers);
+    assert_eq!(j.warnings.len(), 1);
+    assert_eq!(j.warnings[0].code, BlockerCode::UncheckedFacts);
+    assert_eq!(
+        j.warnings[0].message,
+        "2 journey steps are proposed and not checked; approving accepts them as they stand."
+    );
+    let after = approve_step(
+        &w.gate,
+        RUN,
+        StepId::Journey,
+        &Decision::approve("Alex", Role::Sre, None),
+        5,
+    )
+    .unwrap();
+    assert!(after.passed && after.warnings.is_empty());
+    assert_eq!(
+        w.graph
+            .get_node(&Id::new("step:p1:1").unwrap())
+            .unwrap()
+            .unwrap()
+            .status,
+        Status::Approved
     );
 }
 

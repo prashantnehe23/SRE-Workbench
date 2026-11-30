@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import type { Stage, StageState } from "../api/types";
 import type { Load } from "../load";
 import { type Route, routePath } from "../router";
-import { STEPS, STEP_STATE_TEXT, type Step, stepState } from "./steps";
+import { type GateView, STEPS, STEP_STATE_TEXT, type Step, shownState } from "./steps";
 
 function open(step: Step, projectId: string): Route {
   const first = step.stages[0];
@@ -22,10 +22,12 @@ export function StepStrip({
   route,
   stages,
   navigate,
+  gates,
 }: {
   route: Route;
   stages: Load<StageState[]>;
   navigate: (r: Route) => void;
+  gates?: GateView[];
 }) {
   const projectId = route.projectId;
   const here = currentStep(route);
@@ -40,7 +42,11 @@ export function StepStrip({
   return (
     <nav aria-label="Design steps" className="life" ref={strip}>
       {STEPS.map((step) => {
-        const state = stepState(step.stateFrom.map((s) => byStage.get(s)?.status));
+        const state = shownState(
+          step,
+          step.stateFrom.map((s) => byStage.get(s)?.status),
+          gates?.find((g) => g.step === step.id),
+        );
         const to = open(step, projectId);
         return (
           <a

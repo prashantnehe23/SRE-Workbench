@@ -53,7 +53,8 @@ function api(opts: { steps?: Json; approve?: { status: number; body: unknown } }
   });
 }
 
-const card = async () => within(await screen.findByRole("region", { name: /Gate 2/ }));
+// The whole App renders first, so allow longer than the default second under load.
+const card = async () => within(await screen.findByRole("region", { name: /Gate 2/ }, { timeout: 4000 }));
 
 describe("step strip", () => {
   it("shows the six steps with their state and gate number, and opens a step on click", async () => {
@@ -78,6 +79,38 @@ describe("step strip", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/projects/p1/stages/sli"));
   });
 
+  it("shows SLIs approved once gate 3 passes from records, though the baseline stage never runs", async () => {
+    const list = example("listSteps") as Json;
+    for (const g of list.steps as Json[]) Object.assign(g, { awaiting: [], remaining: [], passed: g.step !== "slo", approvable: false, blockers: [], warnings: [] });
+    const slo = (list.steps as Json[]).find((g) => g.step === "slo") as Json;
+    slo.blockers = [{ code: "no_slo", message: "1 approved SLI has no agreed SLO.", count: 1, stage: "slo" }];
+    mockApi((url) => {
+      const p = url.pathname;
+      if (p === "/api/projects")
+        return { status: 200, body: { projects: [{ id: "p1", name: "Demo", created_at: 1, contains_synthetic_data: true }] } };
+      if (p === "/api/projects/p1/stages") {
+        const stages = example("listStages") as { stages: Json[] };
+        // Everything up to the SLI stage approved; baseline and SLO never move (they are records).
+        for (const s of stages.stages) s.status = ["baseline", "slo", "dashboard"].includes(s.stage) ? "pending" : "approved";
+        return { status: 200, body: stages };
+      }
+      if (p === "/api/projects/p1/steps") return { status: 200, body: list };
+      if (p === "/api/projects/p1/journey") return { status: 200, body: example("getJourney") };
+      return undefined;
+    });
+    visit("/projects/p1/stages/baseline");
+    render(<App />);
+    const strip = within(await screen.findByRole("navigation", { name: "Design steps" }));
+    const state = (name: string) =>
+      strip.getAllByRole("link").find((a) => a.querySelector(".strip-name")?.textContent === name)?.querySelector("[data-state]");
+    await waitFor(() => expect(state("SLIs")?.textContent).toBe("Approved"));
+    expect(state("SLOs")?.textContent).toBe("Draft");
+    // The menu says the same.
+    const menu = within(screen.getByRole("navigation", { name: "Workbench" }));
+    const item = menu.getAllByRole("link").find((a) => a.querySelector(".nav-name")?.textContent === "SLIs");
+    expect(item?.querySelector("[data-state]")?.textContent).toBe("Approved");
+  });
+
   it("is not shown outside the design steps", async () => {
     api();
     visit("/projects/p1/stages/dashboard");
@@ -89,13 +122,21 @@ describe("step strip", () => {
 
 describe("gate card", () => {
   it("lists the blockers from the API and disables Approve with the reason shown", async () => {
-    api();
+    const reason = "1 rule is still proposed: edit or reject it first.";
+    api({
+      steps: steps({
+        approvable: false,
+        warnings: [],
+        blockers: [{ code: "proposed_facts", message: reason, count: 1, stage: "fmea" }],
+      }),
+    });
     visit("/projects/p1/stages/fmea");
     render(<App />);
     const c = await card();
-    const reason = "2 failure modes are still proposed: verify or reject them first.";
     expect(await c.findByText(reason)).toBeTruthy();
-    const button = c.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    // A name is entered, so only the blocker can be holding the button.
+    fireEvent.change(c.getByLabelText("Your name"), { target: { value: "Alex Rivera" } });
+    const button = c.getByRole("button", { name: "Approve failure modes" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     const why = document.getElementById(button.getAttribute("aria-describedby") ?? "");
     expect(why?.textContent).toContain(reason);
@@ -108,7 +149,8 @@ describe("gate card", () => {
     const c = await card();
     fireEvent.change(c.getByLabelText("Your name"), { target: { value: "Alex Rivera" } });
     fireEvent.change(c.getByLabelText("Comment (optional)"), { target: { value: "Scores agreed." } });
-    const button = c.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    expect(c.getByText("2 failure modes are proposed and not checked; approving accepts them as they stand.")).toBeTruthy();
+    const button = c.getByRole("button", { name: "Approve failure modes" }) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
     fireEvent.click(button);
     await waitFor(() => expect(mock.calls).toContain("POST /api/projects/p1/steps/fmea/approve"));
@@ -128,7 +170,7 @@ describe("gate card", () => {
     render(<App />);
     const c = await card();
     fireEvent.change(c.getByLabelText("Your name"), { target: { value: "Alex" } });
-    fireEvent.click(c.getByRole("button", { name: "Approve" }));
+    fireEvent.click(c.getByRole("button", { name: "Approve failure modes" }));
     expect((await c.findByRole("alert")).textContent).toContain(message);
   });
 
@@ -136,9 +178,9 @@ describe("gate card", () => {
     api();
     visit("/projects/p1/stages/slo");
     render(<App />);
-    const c = within(await screen.findByRole("region", { name: /Gate 4/ }));
+    const c = within(await screen.findByRole("region", { name: /Gate 4/ }, { timeout: 4000 }));
     expect(await c.findByText("Gate 3 (SLIs) must be passed first.")).toBeTruthy();
-    expect(c.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(c.queryByRole("button", { name: /^Approve/ })).toBeNull();
     expect(c.getByText(/agreed on this screen/)).toBeTruthy();
   });
 });

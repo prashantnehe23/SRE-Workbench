@@ -72,6 +72,11 @@ fn fx() -> Fx {
 impl Fx {
     /// Start the run and bring a stage to `awaiting_approval` with one service, verified unless asked.
     fn waiting(&self, stage: Stage, service: &str, status: Status) {
+        self.waiting_with(stage, svc(service), status);
+    }
+
+    /// The same with any fact: a rule is one a person can clear on screen, so it blocks the gate.
+    fn waiting_with(&self, stage: Stage, mut n: graph::NodeRecord, status: Status) {
         let gate = match self.ws.project_gate("p1") {
             Ok((g, _)) => g,
             Err(_) => {
@@ -84,7 +89,6 @@ impl Fx {
         };
         let (_, run) = self.ws.project_gate("p1").unwrap();
         let e = gate.engine();
-        let mut n = svc(service);
         n.body["envelope"]["stage"] = serde_json::to_value(stage).unwrap();
         let id = n.id.clone();
         e.start(&run, stage, 2).unwrap();
@@ -131,13 +135,17 @@ async fn a_project_with_no_run_lists_five_gates_that_say_what_comes_first() {
 #[tokio::test]
 async fn a_blocker_refuses_the_approval_with_its_reason_and_records_nothing() {
     let f = fx();
-    f.waiting(Stage::Journey, "j", Status::Proposed);
+    let mut rule = svc("r");
+    rule.kind = graph::NodeKind::Rule;
+    rule.id = Id::new("rule:r").unwrap();
+    f.waiting_with(Stage::Journey, rule, Status::Proposed);
     let (_, v) = call(&f.app, "GET", "/api/projects/p1/steps", None).await;
+    valid("StepGateList", &v);
     let journey = &v["steps"][0];
     assert_eq!(journey["approvable"], false);
     assert_eq!(
         journey["blockers"][0]["message"],
-        "1 service is still proposed: verify or reject it first."
+        "1 rule is still proposed: edit or reject it first."
     );
     let body: Value = serde_json::from_str(ALEX).unwrap();
     let (s, e) = call(
@@ -156,7 +164,7 @@ async fn a_blocker_refuses_the_approval_with_its_reason_and_records_nothing() {
         e["message"]
             .as_str()
             .unwrap()
-            .contains("1 service is still proposed")
+            .contains("1 rule is still proposed")
     );
     let n: i64 = rusqlite::Connection::open(f.ws.db_path())
         .unwrap()
@@ -238,4 +246,66 @@ async fn bad_requests_are_400() {
     )
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+/// The redactor of a configured key, with no model behind it.
+struct KeyedRedactor(Redactor);
+
+impl server::models::Models for KeyedRedactor {
+    fn for_stage(
+        &self,
+        _engine: &Arc<pipeline::stage::StageEngine>,
+        _run_id: &str,
+        _stage: Stage,
+    ) -> Result<server::models::StageModel, server::models::ModelsError> {
+        Err(server::models::ModelsError("no model in this test".into()))
+    }
+    fn redactor(&self) -> Redactor {
+        self.0.clone()
+    }
+}
+
+/// R12: a configured key typed into the approver's name or comment never reaches `approvals`,
+/// `audit_log` or the response. The key matches no built-in pattern.
+#[tokio::test]
+async fn a_configured_key_typed_into_a_step_approval_is_not_stored() {
+    const KEY: &str = "plainKEYnoPattern7Q4xZ9";
+    assert_eq!(Redactor::standard().redact(KEY), KEY);
+    let f = fx();
+    f.ws.set_models(Arc::new(KeyedRedactor(
+        Redactor::standard().with_secret(KEY),
+    )))
+    .unwrap();
+    f.waiting(Stage::Journey, "j", Status::Verified);
+    let body = json!({"approver_name": format!("Alex {KEY}"), "approver_role": "sre", "comment": format!("fine {KEY}")});
+    let (s, v) = call(
+        &f.app,
+        "POST",
+        "/api/projects/p1/steps/journey/approve",
+        Some(body),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(!v.to_string().contains(KEY));
+    let sql = rusqlite::Connection::open(f.ws.db_path()).unwrap();
+    let approval: String = sql
+        .query_row(
+            "SELECT approver_name || '|' || COALESCE(comment, '') FROM approvals",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        approval.starts_with("Alex") && approval.contains("fine"),
+        "{approval}"
+    );
+    assert!(!approval.contains(KEY), "{approval}");
+    let audit: String = sql
+        .query_row(
+            "SELECT group_concat(actor || '|' || COALESCE(before_json, '') || '|' || COALESCE(after_json, ''), ';') FROM audit_log",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!audit.contains(KEY), "{audit}");
 }

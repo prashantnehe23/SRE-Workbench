@@ -73,7 +73,7 @@ function api(opts: { status?: string; get?: { status: number; body: unknown } } 
     if (p === "/api/projects/p1/steps" && method === "GET") return { status: 200, body: gatesFor("topology", status === "approved") };
     if (p === "/api/projects/p1/steps/topology/approve" && method === "POST") {
       status = "approved";
-      return { status: 200, body: { stage: "service_view", run_id: "r", status, failure_reason: null, updated_at: 1 } };
+      return { status: 200, body: (gatesFor("topology", true).steps as Record<string, unknown>[]).find((g) => g.step === "topology") };
     }
     return undefined;
   });
@@ -159,7 +159,7 @@ describe("service view screen", () => {
     const mock = api();
     render(<App />);
     const form = await screen.findByRole("form", { name: "Approve Topology" });
-    const button = within(form).getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    const button = within(form).getByRole("button", { name: /^Approve/ }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.change(within(form).getByLabelText("Your name"), { target: { value: "Sam" } });
     fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "business" } });

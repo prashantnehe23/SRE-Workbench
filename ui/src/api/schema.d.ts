@@ -1299,8 +1299,11 @@ export interface components {
          */
         StepId: "journey" | "topology" | "fmea" | "sli" | "slo";
         StepBlocker: {
-            /** @enum {string} */
-            code: "previous_gate" | "stage_not_run" | "stage_running" | "stage_failed" | "proposed_facts" | "no_approved_sli" | "no_baseline" | "no_slo";
+            /**
+             * @description `unchecked_facts` appears only in `warnings`: proposed facts no screen can clear yet, approved as they stand.
+             * @enum {string}
+             */
+            code: "previous_gate" | "stage_not_run" | "stage_running" | "stage_failed" | "proposed_facts" | "unchecked_facts" | "no_approved_sli" | "no_baseline" | "no_slo";
             /** @description One sentence a person can act on. */
             message: string;
             count: number | null;
@@ -1319,7 +1322,10 @@ export interface components {
             passed: boolean;
             /** @description Something is waiting and nothing blocks it. */
             approvable: boolean;
+            /** @description What stops approving now. A proposed fact blocks only if a person can clear it on screen (a rule, an SLI; failure modes from S13.7). */
             blockers: components["schemas"]["StepBlocker"][];
+            /** @description Proposed facts nothing on screen can clear yet; approving accepts them as they stand. */
+            warnings: components["schemas"]["StepBlocker"][];
         };
         StepGateList: {
             steps: components["schemas"]["StepGate"][];
@@ -2742,7 +2748,8 @@ export interface operations {
                      *           "remaining": [],
                      *           "passed": true,
                      *           "approvable": false,
-                     *           "blockers": []
+                     *           "blockers": [],
+                     *           "warnings": []
                      *         },
                      *         {
                      *           "step": "topology",
@@ -2757,7 +2764,8 @@ export interface operations {
                      *           "remaining": [],
                      *           "passed": true,
                      *           "approvable": false,
-                     *           "blockers": []
+                     *           "blockers": [],
+                     *           "warnings": []
                      *         },
                      *         {
                      *           "step": "fmea",
@@ -2771,11 +2779,12 @@ export interface operations {
                      *           ],
                      *           "remaining": [],
                      *           "passed": false,
-                     *           "approvable": false,
-                     *           "blockers": [
+                     *           "approvable": true,
+                     *           "blockers": [],
+                     *           "warnings": [
                      *             {
-                     *               "code": "proposed_facts",
-                     *               "message": "2 failure modes are still proposed: verify or reject them first.",
+                     *               "code": "unchecked_facts",
+                     *               "message": "2 failure modes are proposed and not checked; approving accepts them as they stand.",
                      *               "count": 2,
                      *               "stage": "fmea"
                      *             }
@@ -2802,7 +2811,8 @@ export interface operations {
                      *               "count": null,
                      *               "stage": null
                      *             }
-                     *           ]
+                     *           ],
+                     *           "warnings": []
                      *         },
                      *         {
                      *           "step": "slo",
@@ -2822,7 +2832,8 @@ export interface operations {
                      *               "count": null,
                      *               "stage": null
                      *             }
-                     *           ]
+                     *           ],
+                     *           "warnings": []
                      *         }
                      *       ]
                      *     }
@@ -2875,7 +2886,8 @@ export interface operations {
                      *       "remaining": [],
                      *       "passed": true,
                      *       "approvable": false,
-                     *       "blockers": []
+                     *       "blockers": [],
+                     *       "warnings": []
                      *     }
                      */
                     "application/json": components["schemas"]["StepGate"];

@@ -6,7 +6,7 @@ import type { Stage, StageState } from "../api/types";
 import type { Load } from "../load";
 import { type Route, routePath } from "../router";
 import { STAGE_LABELS, STATUS_LABELS } from "../stages";
-import { STEPS, STEP_STATE_TEXT, type Step, type StepId, stepOf, stepState } from "./steps";
+import { type GateView, STEPS, STEP_STATE_TEXT, type Step, type StepId, shownState, stepOf } from "./steps";
 
 type IconName = StepId | "overview" | "dashboard" | "settings" | "incidents" | "toil" | "alerts";
 
@@ -83,10 +83,13 @@ export function WorkbenchNav({
   route,
   stages,
   navigate,
+  gates,
 }: {
   route: Route;
   stages: Load<StageState[]>;
   navigate: (r: Route) => void;
+  /** The server's gates (S13.2), which correct the state of steps judged from records. */
+  gates?: GateView[];
 }) {
   const byStage = new Map<Stage, StageState>(stages.state === "ready" ? stages.value.map((s) => [s.stage, s]) : []);
   const projectId = route.projectId;
@@ -130,7 +133,13 @@ export function WorkbenchNav({
         </span>
         <ul>
           {STEPS.map((step) => {
-            const state = projectId ? stepState(step.stateFrom.map((s) => byStage.get(s)?.status)) : null;
+            const state = projectId
+              ? shownState(
+                  step,
+                  step.stateFrom.map((s) => byStage.get(s)?.status),
+                  gates?.find((g) => g.step === step.id),
+                )
+              : null;
             const on = isOn(step, route);
             const exact = step.id === "ingest" || (route.stage !== null && step.stages[0] === route.stage && step.stages.length === 1);
             return (

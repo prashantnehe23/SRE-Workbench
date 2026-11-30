@@ -12,7 +12,7 @@ import {
 } from "./stages";
 import { WorkbenchNav } from "./shell/Nav";
 import { TopBar } from "./shell/TopBar";
-import { STEPS, stepOf } from "./shell/steps";
+import { type GateView, STEPS, stepOf } from "./shell/steps";
 import { StepStrip, currentStep } from "./shell/StepStrip";
 import { GateCard, type GatedStep } from "./shell/GateCard";
 import { BaselineScreen } from "./baseline/BaselineScreen";
@@ -290,6 +290,20 @@ export default function App() {
       ).stages,
   );
 
+  // The design steps' gates (S13.2): they correct the state the menu and the strip show.
+  const gates = useLoad<GateView[]>(`gates:${route.projectId}:${stagesVersion}`, async () =>
+    route.projectId
+      ? (
+          await ok(
+            api.GET("/api/projects/{projectId}/steps", {
+              params: { path: { projectId: route.projectId } },
+            }),
+          )
+        ).steps
+      : [],
+  );
+  const gateList = gates.state === "ready" ? gates.value : undefined;
+
   const list = projects.state === "ready" ? projects.value : [];
   const selected = list.find((p) => p.id === route.projectId);
 
@@ -345,11 +359,11 @@ export default function App() {
           <strong>{problem.code}</strong>: {problem.message}
         </div>
       )}
-      <WorkbenchNav route={route} stages={stages} navigate={navigate} />
+      <WorkbenchNav route={route} stages={stages} navigate={navigate} gates={gateList} />
       <main className="main">
         <div className="main-inner">
           {route.stage && !route.settings && <StepEyebrow stage={route.stage} />}
-          {!route.settings && <StepStrip route={route} stages={stages} navigate={navigate} />}
+          {!route.settings && <StepStrip route={route} stages={stages} navigate={navigate} gates={gateList} />}
           {route.settings ? (
             <SettingsScreen api={api} projectId={route.projectId} />
           ) : route.stage === "journey" && route.projectId ? (

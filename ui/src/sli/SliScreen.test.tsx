@@ -150,16 +150,7 @@ function api(
     if (p === "/api/projects/p1/steps" && method === "GET") return { status: 200, body: gatesFor("sli", status === "approved") };
     if (p === "/api/projects/p1/steps/sli/approve" && method === "POST") {
       status = "approved";
-      return {
-        status: 200,
-        body: {
-          stage: "sli",
-          run_id: "r",
-          status,
-          failure_reason: null,
-          updated_at: 1,
-        },
-      };
+      return { status: 200, body: (gatesFor("sli", true).steps as Record<string, unknown>[]).find((g) => g.step === "sli") };
     }
     return undefined;
   });
@@ -402,7 +393,7 @@ describe("SLI review screen", () => {
     const mock = api();
     render(<App />);
     const form = await screen.findByRole("form", { name: "Approve SLIs" });
-    const button = within(form).getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    const button = within(form).getByRole("button", { name: /^Approve/ }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.change(within(form).getByLabelText("Your name"), {
       target: { value: "Sam" },

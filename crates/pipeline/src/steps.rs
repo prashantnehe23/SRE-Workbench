@@ -7,8 +7,11 @@
 //!   one approval record per stage by the named person. The Topology step passes its gate through
 //!   three approvals in turn (owner decision, 30 November 2026).
 //! * **Blockers** are what stops approving now: the step before not passed, a stage that has not run,
-//!   is running or failed, or a fact of a waiting stage that is still `proposed` (R2: a person
-//!   verifies or rejects it first). Stages later in the step that have not run yet are not blockers;
+//!   is running or failed, or a fact of a waiting stage that is still `proposed` **and that the
+//!   workbench lets a person clear** (owner decision, 30 November 2026): a rule (edit or reject it)
+//!   or an SLI (edit or drop it); failure modes join when S13.7 adds Verify and Reject. Other
+//!   proposed facts (journey steps, which S1.2 approves with the stage, services, failure modes until
+//!   S13.7) are `warnings`: shown on the card, approved as they stand if the person approves. Stages later in the step that have not run yet are not blockers;
 //!   they are `remaining`.
 //! * **Gates 3 and 4 are judged from records** (owner decision, same date): gate 3 passes when the
 //!   SLI stage is approved and every approved SLI has a finished baseline; gate 4 when every approved
@@ -43,6 +46,8 @@ pub enum BlockerCode {
     StageRunning,
     StageFailed,
     ProposedFacts,
+    /// A warning, not a blocker: proposed facts nothing on screen can clear yet.
+    UncheckedFacts,
     NoApprovedSli,
     NoBaseline,
     NoSlo,
@@ -70,7 +75,13 @@ pub struct StepGate {
     pub passed: bool,
     pub approvable: bool,
     pub blockers: Vec<Blocker>,
+    /// Still-proposed facts that approving accepts as they stand: nothing on screen clears them yet.
+    pub warnings: Vec<Blocker>,
 }
+
+/// The kinds of fact a person can clear on screen today (verify through the validator, edit, reject
+/// or drop). A proposed fact of these kinds blocks its gate; any other is a warning.
+const CLEARABLE: [NodeKind; 2] = [NodeKind::Rule, NodeKind::Sli];
 
 struct StepDef {
     id: StepId,
@@ -203,7 +214,7 @@ fn proposed_in(
     run_id: &str,
     stage: Stage,
 ) -> Result<Vec<Blocker>, StepError> {
-    let mut by_kind: BTreeMap<String, (u64, &'static str, &'static str)> = BTreeMap::new();
+    let mut by_kind: BTreeMap<String, (u64, &'static str, &'static str, bool)> = BTreeMap::new();
     for key in engine.intent_keys(run_id, stage)? {
         let (status, kind) = match &key {
             FactKey::Node(id) => match engine
@@ -225,19 +236,36 @@ fn proposed_in(
         };
         if status == Status::Proposed {
             let (one, many) = kind_words(kind);
-            by_kind.entry(many.to_owned()).or_insert((0, one, many)).0 += 1;
+            let clearable = kind.is_some_and(|k| CLEARABLE.contains(&k));
+            by_kind
+                .entry(many.to_owned())
+                .or_insert((0, one, many, clearable))
+                .0 += 1;
         }
     }
     Ok(by_kind
         .into_values()
-        .map(|(n, one, many)| {
+        .map(|(n, one, many, clearable)| {
             let what = if n == 1 { "it" } else { "them" };
-            Blocker {
-                code: BlockerCode::ProposedFacts,
-                message: format!(
-                    "{} still proposed: verify or reject {what} first.",
+            let message = if clearable {
+                format!(
+                    "{} still proposed: edit or reject {what} first.",
                     counted(n, one, many)
-                ),
+                )
+            } else {
+                format!(
+                    "{} proposed and not checked; approving accepts {what} as {}.",
+                    counted(n, one, many),
+                    if n == 1 { "it stands" } else { "they stand" }
+                )
+            };
+            Blocker {
+                code: if clearable {
+                    BlockerCode::ProposedFacts
+                } else {
+                    BlockerCode::UncheckedFacts
+                },
+                message,
                 count: Some(n),
                 stage: Some(stage),
             }
@@ -395,6 +423,7 @@ fn gates(facts: &dyn Facts) -> Result<Vec<StepGate>, StepError> {
                 stage: None,
             });
         }
+        let mut warnings = Vec::new();
         let mut awaiting = Vec::new();
         let mut remaining = Vec::new();
         let mut all_approved = true;
@@ -406,12 +435,20 @@ fn gates(facts: &dyn Facts) -> Result<Vec<StepGate>, StepError> {
                 StageStatus::AwaitingApproval => {
                     all_approved = false;
                     awaiting.push(stage);
-                    blockers.extend(facts.proposed(stage)?);
+                    for b in facts.proposed(stage)? {
+                        if b.code == BlockerCode::UncheckedFacts {
+                            warnings.push(b);
+                        } else {
+                            blockers.push(b);
+                        }
+                    }
                     first_open = false;
                 }
                 status => {
                     all_approved = false;
-                    remaining.push(stage);
+                    if status == StageStatus::Pending {
+                        remaining.push(stage);
+                    }
                     // Why nothing can be approved yet: the first stage that has not got that far.
                     if first_open && previous_passed {
                         blockers.extend(stage_blocker(stage, status, reason.as_deref()));
@@ -476,6 +513,7 @@ fn gates(facts: &dyn Facts) -> Result<Vec<StepGate>, StepError> {
             passed,
             approvable,
             blockers: if passed { Vec::new() } else { blockers },
+            warnings: if passed { Vec::new() } else { warnings },
         });
         previous_passed = passed;
         previous_message = def.as_previous;
