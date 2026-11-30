@@ -203,6 +203,13 @@ fn rule_error(e: RuleEditError) -> Failure {
     })
 }
 
+/// The redactor that knows the configured keys (R12), or the built-in patterns without a model.
+fn keyed_redactor(workspace: &dyn Workspace) -> Redactor {
+    workspace
+        .models()
+        .map_or_else(Redactor::standard, |m| m.redactor())
+}
+
 fn rule_id(raw: &str) -> Result<Id, Failure> {
     Id::new(raw).map_err(|_| Box::new(ApiError::not_found(format!("rule `{raw}` does not exist"))))
 }
@@ -213,8 +220,12 @@ pub async fn update_rule(
     body: Bytes,
 ) -> Response {
     blocking(move || {
-        let parsed: EditBody =
+        let mut parsed: EditBody =
             serde_json::from_slice(&body).map_err(|e| invalid("body", e.to_string()))?;
+        // R12: what a person types is stored and audited; a configured key is removed first.
+        let redactor = keyed_redactor(workspace.as_ref());
+        parsed.statement = redactor.redact(&parsed.statement);
+        parsed.editor_name = redactor.redact(&parsed.editor_name);
         let id = rule_id(&rule)?;
         let (gate, run_id) = workspace
             .project_gate(&project_id)
@@ -255,8 +266,12 @@ pub async fn reject_rule(
     body: Bytes,
 ) -> Response {
     blocking(move || {
-        let parsed: RejectBody =
+        let mut parsed: RejectBody =
             serde_json::from_slice(&body).map_err(|e| invalid("body", e.to_string()))?;
+        // R12: what a person types is stored and audited; a configured key is removed first.
+        let redactor = keyed_redactor(workspace.as_ref());
+        parsed.reason = parsed.reason.map(|r| redactor.redact(&r));
+        parsed.editor_name = redactor.redact(&parsed.editor_name);
         let id = rule_id(&rule)?;
         let (gate, run_id) = workspace
             .project_gate(&project_id)

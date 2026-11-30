@@ -70,7 +70,14 @@ fn decide_blocking(
             &[("stage", format!("`{stage}` is not one of the nine stages"))],
         )
     })?;
-    let decision = parse_decision(verdict, body)?;
+    // R12: the name and comment are stored in `approvals` and `audit_log`, so a configured key typed
+    // into either is removed first, with the redactor that knows the keys.
+    let redactor = workspace
+        .models()
+        .map_or_else(sre_core::redact::Redactor::standard, |m| m.redactor());
+    let mut decision = parse_decision(verdict, body)?;
+    decision.approver_name = redactor.redact(&decision.approver_name);
+    decision.comment = decision.comment.map(|c| redactor.redact(&c));
     let (gate, run_id) = workspace
         .project_gate(project_id)
         .map_err(workspace_error)?;

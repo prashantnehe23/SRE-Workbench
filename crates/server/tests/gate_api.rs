@@ -640,3 +640,58 @@ async fn startup_recovers_before_it_hands_back_the_app() {
     let (code, body) = post(&app, APPROVE, Some(ALEX)).await;
     assert_eq!(code, StatusCode::CONFLICT, "{body}"); // a failed stage is not awaiting approval
 }
+
+/// The redactor of a configured key, with no model behind it: enough for the decision endpoints.
+struct KeyedRedactor(Redactor);
+
+impl server::models::Models for KeyedRedactor {
+    fn for_stage(
+        &self,
+        _engine: &Arc<pipeline::stage::StageEngine>,
+        _run_id: &str,
+        _stage: Stage,
+    ) -> Result<server::models::StageModel, server::models::ModelsError> {
+        Err(server::models::ModelsError("no model in this test".into()))
+    }
+    fn redactor(&self) -> Redactor {
+        self.0.clone()
+    }
+}
+
+/// R12 (found by S12.1): a configured key typed into an approver's name or comment is removed before
+/// the decision is stored in `approvals` and `audit_log`. The key matches no built-in pattern, so only
+/// the redactor that knows the configured keys can remove it.
+#[tokio::test]
+async fn a_configured_key_typed_into_a_decision_is_not_stored() {
+    const KEY: &str = "plainKEYnoPattern7Q4xZ9";
+    assert_eq!(Redactor::standard().redact(KEY), KEY);
+    let f = fixture();
+    f.ws.set_models(Arc::new(KeyedRedactor(
+        Redactor::standard().with_secret(KEY),
+    )))
+    .unwrap();
+    awaiting(&f);
+    let body = json!({"approver_name": format!("Alex {KEY}"), "approver_role": "sre",
+                      "comment": format!("looks fine {KEY}")})
+    .to_string();
+    let (status, out) = post(&f.app, APPROVE, Some(&body)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let sql = rusqlite::Connection::open(f.ws.db_path()).unwrap();
+    let approval: String = sql
+        .query_row(
+            "SELECT approver_name || '|' || COALESCE(comment, '') FROM approvals",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let audit: String = sql
+        .query_row(
+            "SELECT actor || '|' || COALESCE(before_json, '') || '|' || COALESCE(after_json, '') FROM audit_log",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(approval.contains("looks fine"), "{approval}");
+    assert!(!approval.contains(KEY), "{approval}");
+    assert!(!audit.contains(KEY), "{audit}");
+}

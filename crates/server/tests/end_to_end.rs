@@ -28,7 +28,7 @@ use graph::{EdgeKind, NodeKind, StoredFact};
 use http_body_util::BodyExt;
 use ingest::manifest::{declared, parse_compose, parse_proto};
 use ingest::repo::scan;
-use llm::config::ProviderId;
+use llm::config::{ProviderId, ProviderKeys};
 use llm::meter::Metered;
 use llm::price::PriceTable;
 use llm::provider::{ChatRequest, ChatResponse, Provider, ProviderError, Usage};
@@ -52,6 +52,10 @@ use authored::{AuthoredModel, AuthoredSli};
 
 const PAYMENT_CALL: &str = "component:checkout.call.payment.Charge";
 const APPROVER: &str = "Alex Rivera";
+/// A provider key the server is configured with. It does not look like any built-in secret pattern, so
+/// only the configured-key redaction can remove it (invariant 5). It is planted in the journey
+/// description and an approval comment, both of which reach the model, the browser or the stores.
+const SECRET: &str = "e2eplantedKEY7Q4xZ9mW2pL8vR";
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -151,6 +155,7 @@ impl Provider for Seen {
 struct ReplayModels {
     provider: Arc<dyn Provider>,
     prices: PriceTable,
+    redactor: Redactor,
 }
 
 impl Models for ReplayModels {
@@ -172,7 +177,7 @@ impl Models for ReplayModels {
         })
     }
     fn redactor(&self) -> Redactor {
-        Redactor::standard()
+        self.redactor.clone()
     }
 }
 
@@ -220,7 +225,7 @@ impl Client {
                 "POST",
                 &format!("/api/projects/{project}/stages/{stage}/approve"),
                 Some(json!({"approver_name": APPROVER, "approver_role": "sre",
-                            "comment": "Reviewed in the end-to-end test."})),
+                            "comment": format!("Reviewed in the end-to-end test. {SECRET}")})),
             )
             .await;
         assert_eq!(v["status"], "approved", "{stage}: {v}");
@@ -256,6 +261,11 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     // An empty workspace with no project in it.
     let dir = tempfile::TempDir::new().unwrap();
     let ws = Arc::new(FsWorkspace::open(dir.path()).unwrap());
+    let keys = ProviderKeys::from_env(|name| (name == "OPENAI_API_KEY").then(|| SECRET.to_owned()));
+    assert_ne!(
+        Redactor::standard().redact(SECRET),
+        keys.redactor().redact(SECRET)
+    );
     let seen = Arc::new(Seen {
         inner: provider(),
         requests: Mutex::new(vec![]),
@@ -263,10 +273,11 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     ws.set_models(Arc::new(ReplayModels {
         provider: seen.clone(),
         prices: PriceTable::bundled().unwrap(),
+        redactor: keys.redactor(),
     }))
     .unwrap();
     let client = Client {
-        app: server::app_with_workspace(Arc::new(Redactor::standard()), ws.clone()),
+        app: server::build_app(&keys, ws.clone()),
         bodies: Mutex::new(vec![]),
     };
     let list = client.ok("GET", "/api/projects", None).await;
@@ -284,7 +295,7 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
             &format!("/api/projects/{project}/journey"),
             Some(
                 json!({"name": "Checkout and payment", "kind": "request_response",
-                        "description": "shopper pays for the cart at checkout",
+                        "description": format!("shopper pays for the cart at checkout (test key {SECRET})"),
                         "business_impact": "A failed checkout is a lost order.",
                         "entry_point": "frontend POST /api/checkout"}),
             ),
@@ -315,23 +326,104 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     engine
         .validate_stage(&run, Stage::Topology, &git, now)
         .unwrap();
+    checked_evidence(ws.as_ref(), &project, "topology");
     client.approve(&project, "topology").await;
 
     // 3. Code: the demo's code at the pinned commit, extracted, validated, approved.
     let scanned = scan(&repo, &compose).unwrap();
     run_code_stage(engine, &run, &repo, &scanned, now).unwrap();
     engine.validate_stage(&run, Stage::Code, &git, now).unwrap();
+    checked_evidence(ws.as_ref(), &project, "code");
+
+    // Invariant 2 needs a fact that is NOT readable: a person rejects one extracted rule on a critical
+    // checkout call. Its sibling rule on the same component is kept, to show rules do reach prompts.
+    let rules = facts(ws.as_ref(), &project, NodeKind::Rule);
+    let (rejected_rule, kept_rule) = rules
+        .iter()
+        .filter(|r| r.status != Status::Rejected)
+        .filter(|r| {
+            let c = r.body["component_id"].as_str().unwrap_or_default();
+            c.starts_with("component:checkout.call.")
+                && !["payment", "shipping", "cart", "email", "kafka"]
+                    .iter()
+                    .any(|k| c.contains(k))
+        })
+        .find_map(|r| {
+            let sibling = rules
+                .iter()
+                .find(|o| o.id != r.id && o.body["component_id"] == r.body["component_id"])?;
+            Some((r, sibling))
+        })
+        .expect("a checkout call with two rules");
+    let rejected_statement = rejected_rule.body["statement"].as_str().unwrap().to_owned();
+    let kept_statement = kept_rule.body["statement"].as_str().unwrap().to_owned();
+    let rejected_id = rejected_rule.id.clone();
+    let out = client
+        .ok(
+            "POST",
+            &format!("/api/projects/{project}/rules/{}/reject", enc(&rejected_id)),
+            Some(json!({"editor_name": APPROVER,
+                        "reason": format!("Not what the code does. {SECRET}")})),
+        )
+        .await;
+    assert_eq!(out["body"]["envelope"]["status"], "rejected", "{out}");
     client.approve(&project, "code").await;
 
     // 4. Service view, 5. FMEA, 6. SLI: each started and approved over HTTP.
     client.start(&project, "service_view").await;
     client.approve(&project, "service_view").await;
     let fmea_before = facts(ws.as_ref(), &project, NodeKind::FailureMode).len();
+    assert_eq!(fmea_before, 0);
+    let prompts_before_fmea = seen.requests.lock().unwrap().len();
     client.start(&project, "fmea").await;
+    checked_evidence(ws.as_ref(), &project, "fmea");
+
+    // Invariant 8: a person rejects the FMEA and runs it again; nothing is duplicated.
+    let first = snapshot(ws.as_ref(), &project);
+    let v = client
+        .ok(
+            "POST",
+            &format!("/api/projects/{project}/stages/fmea/reject"),
+            Some(json!({"approver_name": APPROVER, "approver_role": "sre",
+                        "comment": "Run it again."})),
+        )
+        .await;
+    assert_eq!(v["status"], "pending", "{v}");
+    client.start(&project, "fmea").await;
+    let second = snapshot(ws.as_ref(), &project);
+    assert_eq!(
+        first, second,
+        "invariant 8: re-running the FMEA changed the facts"
+    );
+    assert!(
+        first
+            .0
+            .iter()
+            .filter(|i| i.starts_with("failure_mode:"))
+            .count()
+            >= 10,
+        "invariant 8 is checked on a real FMEA"
+    );
     client.approve(&project, "fmea").await;
     client.start(&project, "sli").await;
+    checked_evidence(ws.as_ref(), &project, "sli");
     client.approve(&project, "sli").await;
-    assert_eq!(fmea_before, 0);
+
+    // Invariant 2: the rejected rule never reached a later prompt; its kept sibling did.
+    {
+        let later = &seen.requests.lock().unwrap()[prompts_before_fmea..];
+        assert!(!later.is_empty());
+        assert!(
+            later.iter().any(|r| r.contains(&kept_statement)),
+            "the kept rule should be in an FMEA prompt: {kept_statement}"
+        );
+        for r in later {
+            assert!(
+                !r.contains(&rejected_statement) && !r.contains(&rejected_id),
+                "invariant 2: the rejected rule {rejected_id} reached a prompt"
+            );
+        }
+    }
 
     // Payment is critical.
     let view = client
@@ -356,9 +448,11 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     };
     let latency =
         at_payment("latency").unwrap_or_else(|| panic!("no latency SLI at payment: {slis}"));
-    assert!(
-        at_payment("availability").is_some(),
-        "no availability SLI at payment: {slis}"
+    let availability = at_payment("availability")
+        .unwrap_or_else(|| panic!("no availability SLI at payment: {slis}"));
+    assert_eq!(
+        availability["sli"]["envelope"]["status"], "approved",
+        "{availability}"
     );
     assert_eq!(
         latency["sli"]["envelope"]["status"], "approved",
@@ -436,6 +530,16 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     assert!(status["budget_remaining_events"].is_number(), "{status}");
     assert!(status["compliance"].is_number(), "{status}");
     assert_ne!(status["state"], "no_data", "{status}");
+    // R8: the figures come from a simulation and say so.
+    assert_eq!(dash["contains_synthetic_data"], true, "{dash}");
+    // The figures are observed when imported telemetry for the SLI falls in the 30-day window (the
+    // fixture's recorded traces, while they are recent), else synthetic from the simulation; never
+    // both added together. Which one is checked against the stored buckets below.
+    assert!(
+        status["origin"] == "observed" || status["origin"] == "synthetic",
+        "{status}"
+    );
+    assert_eq!(options["origin"], "synthetic", "{options}");
     assert!(
         dash["markers"]
             .as_array()
@@ -446,46 +550,37 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     );
 
     // ---- DESIGN.md 12.1: every invariant holds after the run ----
+    // (Invariant 1 was also checked at each stage's validation, invariant 2 on the prompts and
+    // invariant 8 by re-running the FMEA, above.)
     let all = all_facts(ws.as_ref(), &project);
 
-    // 1. Nothing is verified without evidence the validator checked: every verified fact cites an
-    //    evidence node that is itself verified or approved.
-    for f in all
+    // 1. Every fact a model or a parser produced, now approved, cites checked evidence.
+    let derived: Vec<&Fact> = all
         .iter()
-        .filter(|f| f.status == Status::Verified && f.kind != NodeKind::Evidence)
-    {
-        let ev = f
-            .evidence
-            .as_deref()
-            .unwrap_or_else(|| panic!("invariant 1: {} is verified with no evidence", f.id));
-        let node = all.iter().find(|e| e.id == ev);
-        assert!(
-            node.is_some_and(|e| matches!(e.status, Status::Verified | Status::Approved)),
-            "invariant 1: {} is verified but its evidence {ev} is {:?}",
-            f.id,
-            node.map(|e| e.status)
-        );
+        .filter(|f| f.kind != NodeKind::Evidence && f.source != "human")
+        .collect();
+    assert!(derived.len() > 50, "{} derived facts", derived.len());
+    for f in &derived {
+        if matches!(f.status, Status::Verified | Status::Approved) {
+            evidence_is_checked(&all, f);
+        }
     }
 
-    // 2. No downstream fact rests on a proposed or rejected one: every FMEA, SLI and SLO fact's
-    //    links point at verified or approved facts.
-    for (kind, from_stage) in [
-        (EdgeKind::MeasuredAt, "sli"),
-        (EdgeKind::Detects, "sli"),
-        (EdgeKind::Targets, "slo"),
-        (EdgeKind::SupportedBy, "fmea"),
-    ] {
-        for e in edges(ws.as_ref(), &project, kind) {
-            for end in [&e.0, &e.1] {
-                let target = all.iter().find(|f| &f.id == end);
-                if let Some(t) = target {
-                    assert!(
-                        matches!(t.status, Status::Verified | Status::Approved),
-                        "invariant 2: a {from_stage} link {kind:?} reaches {} which is {:?}",
-                        t.id,
-                        t.status
-                    );
-                }
+    // 2. Every link between facts joins two facts that exist and are readable.
+    let readable: BTreeSet<&str> = all
+        .iter()
+        .filter(|f| matches!(f.status, Status::Verified | Status::Approved))
+        .map(|f| f.id.as_str())
+        .collect();
+    let links = all_edges(ws.as_ref(), &project);
+    assert!(!links.is_empty());
+    for (kind, from, to, status) in &links {
+        if matches!(status, Status::Verified | Status::Approved) {
+            for end in [from, to] {
+                assert!(
+                    readable.contains(end.as_str()),
+                    "invariant 2: a readable {kind:?} link reaches {end}, which is not readable"
+                );
             }
         }
     }
@@ -494,6 +589,7 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
     let slos = client
         .ok("GET", &format!("/api/projects/{project}/slos"), None)
         .await;
+    assert!(!slos["slos"].as_array().unwrap().is_empty());
     for s in slos["slos"].as_array().unwrap() {
         let sli = all
             .iter()
@@ -508,11 +604,20 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
         );
     }
 
-    // 4 and 7. The dashboard's figures are core's arithmetic over the stored 1-minute buckets.
+    // 4 and 7. The dashboard's figures are core's arithmetic over the stored 1-minute buckets, and the
+    // trail leads from the SLI to its SLO and failure modes.
+    let source = if status["origin"] == "observed" {
+        "telemetry".to_owned()
+    } else {
+        sim_id.clone()
+    };
+    // The 30-day window, with a little slack for the time the run takes.
+    let window_start = now_ms() / 1000 - 30 * 86_400 - 120;
     let (good, valid): (i64, i64) = sql
         .query_row(
-            "SELECT COALESCE(SUM(good),0), COALESCE(SUM(valid),0) FROM sli_buckets WHERE sli_id = ?1 AND source = ?2",
-            [&sli_id, &sim_id],
+            "SELECT COALESCE(SUM(good),0), COALESCE(SUM(valid),0) FROM sli_buckets \
+             WHERE sli_id = ?1 AND source = ?2 AND bucket_start >= ?3",
+            rusqlite::params![&sli_id, &source, window_start],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
@@ -545,48 +650,98 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
             None,
         )
         .await;
-    assert!(trail.is_object(), "invariant 7: {trail}");
+    let trail_text = trail.to_string();
+    assert!(
+        trail_text.contains(&slo_id)
+            && trail_text.contains("failure_mode:checkout.call.payment.Charge"),
+        "invariant 7: {trail}"
+    );
 
-    // 5. No secret reaches a model or the browser: nothing the redactor would remove was sent to the
-    //    model or returned over HTTP.
-    let redactor = Redactor::standard();
-    for text in seen
-        .requests
-        .lock()
-        .unwrap()
-        .iter()
-        .chain(client.bodies.lock().unwrap().iter())
+    // 5. No secret reaches a model, the browser or a log. The configured key was typed into the
+    //    journey description and every approval comment; it must not appear in any model request,
+    //    any response, or the stored model-call and audit logs. (The router itself writes no log
+    //    lines; `main`'s logger is covered by the S0.8 tests.)
     {
-        assert_eq!(&redactor.redact(text), text, "invariant 5");
+        let requests = seen.requests.lock().unwrap();
+        assert!(!requests.is_empty());
+        assert!(
+            requests
+                .iter()
+                .any(|r| r.contains("shopper pays for the cart")),
+            "the journey description reached the model"
+        );
+        for text in requests.iter().chain(client.bodies.lock().unwrap().iter()) {
+            assert!(
+                !text.contains(SECRET),
+                "invariant 5: the key left the workbench"
+            );
+        }
     }
-    assert!(!seen.requests.lock().unwrap().is_empty());
+    for table in ["llm_calls", "audit_log"] {
+        let mut st = sql.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let n = st.column_count();
+        let rows: Vec<String> = st
+            .query_map([], |r| {
+                Ok((0..n)
+                    .map(|i| {
+                        r.get::<_, rusqlite::types::Value>(i)
+                            .map(|v| format!("{v:?}"))
+                            .unwrap_or_default()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("|"))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(!rows.is_empty(), "{table} is empty");
+        for row in rows {
+            assert!(
+                !row.contains(SECRET),
+                "invariant 5: the key is in {table}: {row}"
+            );
+        }
+    }
 
-    // 6. The load generator sent traffic to loopback only.
-    let config: String = sql
-        .query_row(
+    // 6. The load generator sent traffic only to the built-in loopback stub, and a target off the
+    //    allowlist is refused before anything is sent or stored.
+    let config: Value = serde_json::from_str(
+        &sql.query_row(
             "SELECT config_json FROM simulations WHERE id = ?1",
             [&sim_id],
-            |r| r.get(0),
+            |r| r.get::<_, String>(0),
         )
-        .unwrap();
-    for host in ["http://", "https://"]
-        .iter()
-        .flat_map(|scheme| config.match_indices(scheme).map(|(i, _)| &config[i..]))
-    {
-        let rest = host.split("://").nth(1).unwrap_or_default();
-        assert!(
-            rest.starts_with("127.0.0.1")
-                || rest.starts_with("localhost")
-                || rest.starts_with("[::1]"),
-            "invariant 6: {config}"
-        );
-    }
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(config["target_host"].is_null(), "invariant 6: {config}");
+    let count = |sql: &Connection| -> i64 {
+        sql.query_row("SELECT COUNT(*) FROM simulations", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = count(&sql);
+    let (s, v) = client
+        .call(
+            "POST",
+            &sims,
+            Some(
+                json!({"sli_id": sli_id, "arrival_rate_per_second": 1, "duration_seconds": 1,
+                        "target": "http://example.com/charge"}),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (s, v["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("target_not_allowed")),
+        "invariant 6: {v}"
+    );
+    assert_eq!(
+        count(&sql),
+        before,
+        "invariant 6: a refused simulation was stored"
+    );
 
-    // 8. Re-running does not duplicate: every natural key appears once.
-    let mut keys = BTreeSet::new();
-    for f in &all {
-        assert!(keys.insert(f.id.clone()), "invariant 8: {} twice", f.id);
-    }
+    // 8. No duplicates in the end state either: one failure mode per component and catalogue mode.
     let fm: Vec<&Fact> = all
         .iter()
         .filter(|f| f.kind == NodeKind::FailureMode)
@@ -611,8 +766,10 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
         fm.len(),
         "invariant 8: a failure mode is duplicated"
     );
+    assert!(fm.len() >= 10, "{} failure modes", fm.len());
 
-    // 9. One home each: facts in the graph store; runs, approvals, telemetry and model calls in SQLite.
+    // 9. One home each: facts in the graph store and nowhere in SQLite; runs, approvals, telemetry
+    //    and model calls in SQLite.
     for (table, at_least) in [
         ("stage_runs", 6),
         ("approvals", 6),
@@ -625,6 +782,23 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
             .unwrap();
         assert!(n >= at_least, "invariant 9: {table} has {n} rows");
     }
+    let tables: Vec<String> = {
+        let mut st = sql
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    for t in &tables {
+        assert!(
+            !["node", "edge", "fact", "failure_mode"]
+                .iter()
+                .any(|k| t.to_lowercase().contains(k)),
+            "invariant 9: SQLite has a fact table {t}"
+        );
+    }
     let approvers: Vec<String> = {
         let mut st = sql
             .prepare("SELECT DISTINCT approver_name FROM approvals")
@@ -635,7 +809,6 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
             .unwrap()
     };
     assert_eq!(approvers, [APPROVER]);
-    assert!(fm.len() >= 10, "{} failure modes", fm.len());
 
     // Under five minutes.
     assert!(
@@ -651,8 +824,52 @@ struct Fact {
     id: String,
     kind: NodeKind,
     status: Status,
+    source: String,
     evidence: Option<String>,
     body: Value,
+}
+
+/// Invariant 1 for one fact: it cites an evidence node that is itself verified or approved.
+fn evidence_is_checked(all: &[Fact], f: &Fact) {
+    let ev = f
+        .evidence
+        .as_deref()
+        .unwrap_or_else(|| panic!("invariant 1: {} is {:?} with no evidence", f.id, f.status));
+    let node = all.iter().find(|e| e.id == ev);
+    assert!(
+        node.is_some_and(|e| matches!(e.status, Status::Verified | Status::Approved)),
+        "invariant 1: {} is {:?} but its evidence {ev} is {:?}",
+        f.id,
+        f.status,
+        node.map(|e| e.status)
+    );
+}
+
+/// Invariant 1 at a validation point, before the stage is approved: some facts are now `verified`,
+/// and each of them cites checked evidence.
+fn checked_evidence(ws: &FsWorkspace, project: &str, stage: &str) {
+    let all = all_facts(ws, project);
+    let verified: Vec<&Fact> = all
+        .iter()
+        .filter(|f| f.status == Status::Verified && f.kind != NodeKind::Evidence)
+        .collect();
+    assert!(
+        !verified.is_empty(),
+        "invariant 1: nothing was verified by the {stage} stage"
+    );
+    for f in verified {
+        evidence_is_checked(&all, f);
+    }
+}
+
+/// Every node id and edge of the project, for comparing before and after a re-run.
+fn snapshot(ws: &FsWorkspace, project: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+    let nodes = all_facts(ws, project).into_iter().map(|f| f.id).collect();
+    let edges = all_edges(ws, project)
+        .into_iter()
+        .map(|(k, f, t, _)| format!("{k:?}|{f}|{t}"))
+        .collect();
+    (nodes, edges)
 }
 
 fn all_facts(ws: &FsWorkspace, project: &str) -> Vec<Fact> {
@@ -670,6 +887,10 @@ fn all_facts(ws: &FsWorkspace, project: &str) -> Vec<Fact> {
             id: n.id.as_str().to_owned(),
             kind: n.kind,
             status: n.status,
+            source: n.body["envelope"]["source"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
             evidence: n.body["envelope"]["evidence_ref"]
                 .as_str()
                 .map(str::to_owned),
@@ -687,18 +908,26 @@ fn facts(ws: &FsWorkspace, project: &str, kind: NodeKind) -> Vec<Fact> {
         .collect()
 }
 
-fn edges(ws: &FsWorkspace, project: &str, kind: EdgeKind) -> Vec<(String, String)> {
+fn all_edges(ws: &FsWorkspace, project: &str) -> Vec<(EdgeKind, String, String, Status)> {
     let g = ws.project_graph(project).unwrap();
-    [Status::Verified, Status::Approved]
-        .into_iter()
-        .flat_map(|s| g.list_by_status(s).unwrap())
-        .filter_map(|f| match f {
-            StoredFact::Edge(e) if e.kind == kind => {
-                Some((e.from.as_str().to_owned(), e.to.as_str().to_owned()))
-            }
-            _ => None,
-        })
-        .collect()
+    [
+        Status::Proposed,
+        Status::Verified,
+        Status::Approved,
+        Status::Rejected,
+    ]
+    .into_iter()
+    .flat_map(|s| g.list_by_status(s).unwrap())
+    .filter_map(|f| match f {
+        StoredFact::Edge(e) => Some((
+            e.kind,
+            e.from.as_str().to_owned(),
+            e.to.as_str().to_owned(),
+            e.status,
+        )),
+        StoredFact::Node(_) => None,
+    })
+    .collect()
 }
 
 fn find_service<'a>(view: &'a Value, id: &str) -> &'a Value {
