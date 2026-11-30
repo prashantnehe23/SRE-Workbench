@@ -116,6 +116,17 @@ describe("edges and legend", () => {
     expect(style(cy, kafka, "line-color")).toBe(rgb(THEME.edge));
   });
 
+  it("keeps a proposed async call dashed and a proposed sync call solid, only fading them", () => {
+    const d = data();
+    for (const e of d.edges) e.status = "proposed";
+    const cy = cytoscape({ headless: true, styleEnabled: true, elements: mapElements(d, "criticality"), style: stylesheet(THEME, false) });
+    const kafka = "CALLS|service:checkout|service:kafka";
+    const pay = "CALLS|service:checkout|service:payment";
+    expect(style(cy, kafka, "line-style")).toBe("dashed");
+    expect(style(cy, pay, "line-style")).toBe("solid");
+    expect(style(cy, kafka, "opacity")).toBe("0.55");
+  });
+
   it("names every encoding in use, and only those", () => {
     const keys = legend(data(), "failure_modes").map((l) => l.cls);
     expect(keys).toEqual(expect.arrayContaining(["fm-critical", "fm-none", "sync", "async", "conflicted"]));

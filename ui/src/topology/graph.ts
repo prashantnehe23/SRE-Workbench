@@ -111,7 +111,8 @@ export function stylesheet(theme: Theme, large: boolean): cytoscape.StylesheetJs
     { selector: "node.no-data, node.crit-unknown", style: { "background-color": theme.noData, "border-style": "dashed" } },
     { selector: "node.off-journey", style: { opacity: 0.5 } },
     { selector: "node.proposed", style: { "border-style": "dotted", "border-width": 3 } },
-    { selector: "edge.proposed", style: { "line-style": "dotted" } },
+    // A proposed call is faded, never re-dashed: solid and dashed must keep saying sync and async.
+    { selector: "edge.proposed", style: { opacity: 0.55 } },
     { selector: ":selected", style: { "border-width": 4, "border-color": theme.selected, "overlay-opacity": 0.15, "overlay-color": theme.selected } },
   ];
 }

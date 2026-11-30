@@ -76,7 +76,7 @@ fn span_figures(
     for row in rows {
         let (d, status) = row.map_err(internal)?;
         durations.push(d.max(0));
-        errors += u64::from(status.as_deref() == Some("ERROR"));
+        errors += u64::from(status.as_deref() == Some("error"));
     }
     if durations.is_empty() {
         return Ok(None);
