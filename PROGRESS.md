@@ -67,7 +67,7 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S11.5 | Injection resistance test | Must | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S11.6 | Context guardrail tests | Must | Integration | todo | Before S13.11 (owner, 30 Nov 2026). |
 | S11.7 | Audit log | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
-| S12.1 | End-to-end test | Must | Integration | todo | Next: guards the pipeline before E13. |
+| S12.1 | End-to-end test | Must | Integration | in progress | Next: guards the pipeline before E13. Started before S11.1, S11.5, S11.6 and S12.2 on the owner's reorder (30 Nov 2026); its criteria do not use them. |
 | S12.2 | Packaging and runbook | Must | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S12.3 | Project export and import | Should | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
 | S12.4 | Neo4j connectivity note | Stretch | Integration | todo | Deferred until after E13 (owner, 30 Nov 2026). |
