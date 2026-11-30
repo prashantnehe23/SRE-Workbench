@@ -12,6 +12,7 @@ import {
   SCOPE_TEXT,
   shortId,
 } from "./model";
+import { ServiceMap } from "../map/ServiceMap";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -350,6 +351,7 @@ export function SliScreen({
   return (
     <section aria-label="SLIs">
       <h2>Service level indicators</h2>
+      <ServiceMap api={api} projectId={projectId} title="Service map" defaultOverlay="sli" />
       <p className="legend">
         Each SLI is the share of valid events that are good, never a percentile.
         Boundary SLIs measure where the user meets the system and come first;

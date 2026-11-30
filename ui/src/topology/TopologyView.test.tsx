@@ -72,10 +72,12 @@ describe("the topology screen", () => {
   it("explains the line styles in words", async () => {
     api();
     await ready();
-    const legend = await screen.findByText(/Solid line: synchronous call/);
-    expect(legend.textContent).toMatch(/Dashed line: asynchronous/);
-    expect(legend.textContent).toMatch(/conflict/);
-    expect(legend.textContent).toMatch(/declared only/);
+    // S13.4: the shared map's legend names every encoding in use.
+    const legend = await screen.findByRole("list", { name: "Legend" });
+    expect(legend.textContent).toMatch(/Synchronous call \(solid line\)/);
+    expect(legend.textContent).toMatch(/Asynchronous call \(dashed line\)/);
+    expect(legend.textContent).toMatch(/Sources disagree/);
+    expect(screen.getByText(/Declared-only calls/).textContent).toMatch(/tagged in the list of calls/);
   });
 
   it("lists the same services and calls as text, marking conflicted and declared-only ones", async () => {

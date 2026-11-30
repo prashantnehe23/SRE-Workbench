@@ -57,7 +57,9 @@ export function mockApi(handler: Handler): MockApi {
         handler(url, request.method) ??
         (request.method === "GET" && /^\/api\/projects\/[^/]+\/steps$/.test(url.pathname)
           ? { status: 200, body: example("listSteps") }
-          : undefined);
+          : request.method === "GET" && /^\/api\/projects\/[^/]+\/service-map$/.test(url.pathname)
+            ? { status: 200, body: example("getServiceMap") }
+            : undefined);
       if (!answer) throw new Error(`unexpected request ${request.method} ${url.pathname}`);
       return new Response(JSON.stringify(answer.body), {
         status: answer.status,

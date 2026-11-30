@@ -44,6 +44,9 @@
   --map-measured: #d9822b;
   --map-measured-line: #8a4b0c;
   --map-selected: #0b5cad;
+  --map-high: #c46b17;
+  --map-sli: #287548;
+  --map-nodata: #b9c5cb;
   color-scheme: light;
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
@@ -93,6 +96,9 @@
     --map-measured: #e8954a;
     --map-measured-line: #f2c08a;
     --map-selected: #6aa1ff;
+    --map-high: #efa055;
+    --map-sli: #5dc388;
+    --map-nodata: #3a4c57;
     color-scheme: dark;
   }
 }
@@ -138,5 +144,8 @@
   --map-measured: #e8954a;
   --map-measured-line: #f2c08a;
   --map-selected: #6aa1ff;
+  --map-high: #efa055;
+  --map-sli: #5dc388;
+  --map-nodata: #3a4c57;
   color-scheme: dark;
 }

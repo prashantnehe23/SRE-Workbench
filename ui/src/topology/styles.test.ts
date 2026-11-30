@@ -13,7 +13,7 @@ function drawn(light = true, large = false) {
   t.nodes.push({ kind: "service", id: "service:cart", name: "cart", body: { id: "service:cart", name: "cart", envelope: { source: "trace", confidence: 0.9, evidence_ref: "evidence:trace:1", stage: "topology", status: "proposed", created_at: 1 } } });
   t.edges.push(call("checkout", "cart", { mode: "async", count: 7, protocol: "kafka" }));
   t.edges.push(call("payment", "cart", { count: 0, env: { source: "manifest", confidence: 0.7 } }));
-  const map = { node: "#3b82c4", nodeLine: "#1c4f80", manifest: "#b7a46a", manifestLine: "#7a6a2f", edge: "#7c8794", critical: "#c2410c", measured: "#d9822b", measuredLine: "#8a4b0c", selected: "#0b5cad" };
+  const map = { node: "#3b82c4", nodeLine: "#1c4f80", manifest: "#b7a46a", manifestLine: "#7a6a2f", edge: "#7c8794", critical: "#c2410c", measured: "#d9822b", measuredLine: "#8a4b0c", selected: "#0b5cad", high: "#c46b17", sli: "#287548", noData: "#b9c5cb" };
   const theme = light ? { text: "#111111", background: "#ffffff", ...map } : { text: "#eeeeee", background: "#14181d", ...map };
   return cytoscape({ headless: true, styleEnabled: true, elements: toElements(toModel(t)), style: stylesheet(theme, large) });
 }
@@ -84,7 +84,7 @@ describe("what is drawn", () => {
 
 describe("map colours come from the theme (S13.1)", () => {
   it("draws a critical service in the theme's critical colour and others in the node colour", () => {
-    const map = { node: "#3b82c4", nodeLine: "#1c4f80", manifest: "#b7a46a", manifestLine: "#7a6a2f", edge: "#7c8794", critical: "#c2410c", measured: "#d9822b", measuredLine: "#8a4b0c", selected: "#0b5cad" };
+    const map = { node: "#3b82c4", nodeLine: "#1c4f80", manifest: "#b7a46a", manifestLine: "#7a6a2f", edge: "#7c8794", critical: "#c2410c", measured: "#d9822b", measuredLine: "#8a4b0c", selected: "#0b5cad", high: "#c46b17", sli: "#287548", noData: "#b9c5cb" };
     const cy = cytoscape({
       headless: true,
       styleEnabled: true,

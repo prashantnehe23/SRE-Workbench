@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.10.0
+  version: 0.11.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -488,6 +488,42 @@ paths:
         "400": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/service-map:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}]
+    get:
+      operationId: getServiceMap
+      summary: The shared service map with its overlays (S13.4)
+      description: |
+        One map every design step adds to. `lens=journey` (default) shows the services on the journey
+        (the service view); `lens=all` every service seen. Each node carries what the overlays show,
+        worked out on the server so the UI does no arithmetic (R3, R13): criticality (label and
+        criticality score, journey services only), requests, error rate and p95 latency of the
+        service's server and consumer spans (p95 is for display only, R6), the readable failure modes
+        in the Critical and High bands, and the readable SLIs measured at one of its components. A
+        call carries its mode and whether a source conflict touches it (R5).
+      tags: [graph]
+      parameters:
+        - {name: lens, in: query, required: false, schema: {type: string, enum: [journey, all], default: journey}}
+      responses:
+        "200":
+          description: The map.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServiceMap"}
+              example:
+                lens: journey
+                journey_available: true
+                nodes:
+                  - {id: "service:checkout", name: checkout, status: approved, on_journey: true, criticality: {label: critical, score: 1.0}, requests: 433, error_rate: 0.078, p95_ms: 612.4, failure_modes: {critical: 2, high: 3}, sli_points: 2}
+                  - {id: "service:payment", name: payment, status: approved, on_journey: true, criticality: {label: critical, score: 0.92}, requests: 433, error_rate: 0.051, p95_ms: 188.0, failure_modes: {critical: 1, high: 1}, sli_points: 1}
+                  - {id: "service:kafka", name: kafka, status: verified, on_journey: true, criticality: {label: not_critical, score: 0.31}, requests: null, error_rate: null, p95_ms: null, failure_modes: {critical: 0, high: 0}, sli_points: 0}
+                edges:
+                  - {id: "CALLS|service:checkout|service:payment", from: "service:checkout", to: "service:payment", mode: sync, protocol: grpc, status: approved, conflicted: true}
+                  - {id: "CALLS|service:checkout|service:kafka", from: "service:checkout", to: "service:kafka", mode: async, protocol: kafka, status: approved, conflicted: false}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/projects/{projectId}/steps:
@@ -1658,6 +1694,56 @@ components:
         entry_point: {type: string, minLength: 1}
 
     # ---- Stages and graph
+    ServiceMap:
+      type: object
+      additionalProperties: false
+      required: [lens, journey_available, nodes, edges]
+      properties:
+        lens: {type: string, enum: [journey, all]}
+        journey_available: {type: boolean, description: False when the service view cannot be built yet (no journey, no traces); criticality is then null everywhere.}
+        nodes: {type: array, items: {$ref: "#/components/schemas/MapNode"}}
+        edges: {type: array, items: {$ref: "#/components/schemas/MapEdge"}}
+    MapNode:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, on_journey, criticality, requests, error_rate, p95_ms, failure_modes, sli_points]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        status: {$ref: "#/components/schemas/Status"}
+        on_journey: {type: boolean}
+        criticality:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [label, score]
+              properties:
+                label: {$ref: "#/components/schemas/CriticalityLabel"}
+                score: {type: number, description: The criticality score (R20).}
+            - {type: "null"}
+        requests: {type: [integer, "null"], minimum: 0}
+        error_rate: {type: [number, "null"], minimum: 0, maximum: 1}
+        p95_ms: {type: [number, "null"], minimum: 0, description: Display only (R6).}
+        failure_modes:
+          type: object
+          additionalProperties: false
+          required: [critical, high]
+          properties:
+            critical: {type: integer, minimum: 0}
+            high: {type: integer, minimum: 0}
+        sli_points: {type: integer, minimum: 0}
+    MapEdge:
+      type: object
+      additionalProperties: false
+      required: [id, from, to, mode, protocol, status, conflicted]
+      properties:
+        id: {type: string}
+        from: {type: string}
+        to: {type: string}
+        mode: {type: string, enum: [sync, async]}
+        protocol: {type: string}
+        status: {$ref: "#/components/schemas/Status"}
+        conflicted: {type: boolean}
     StepId:
       type: string
       enum: [journey, topology, fmea, sli, slo]

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createApiClient } from "./api/client";
+import { type ApiClient, createApiClient } from "./api/client";
 import type { Project, Stage, StageState } from "./api/types";
 import { type Load, asApiError, ok, useLoad } from "./load";
 import { type Route, routePath, useRoute } from "./router";
@@ -11,6 +11,7 @@ import {
   STATUS_LABELS,
 } from "./stages";
 import { WorkbenchNav } from "./shell/Nav";
+import { ServiceMap } from "./map/ServiceMap";
 import { TopBar } from "./shell/TopBar";
 import { type GateView, STEPS, stepOf } from "./shell/steps";
 import { StepStrip, currentStep } from "./shell/StepStrip";
@@ -151,10 +152,12 @@ function StatusIcon({ status }: { status: string | undefined }) {
 
 /** Where a project stands and what to do next. */
 function Overview({
+  api,
   stages,
   projectId,
   navigate,
 }: {
+  api: ApiClient;
   stages: Load<StageState[]>;
   projectId: string | null;
   navigate: (r: Route) => void;
@@ -179,6 +182,19 @@ function Overview({
   return (
     <>
       <h2>Overview</h2>
+      <ServiceMap
+        api={api}
+        projectId={projectId}
+        title="Where the risk sits"
+        defaultOverlay="failure_modes"
+        compact
+        onSelect={(sel) => {
+          if (sel?.type !== "node") return;
+          navigate({ projectId, stage: "topology" });
+          // The selection travels in the link, so the topology opens with it (S13.4).
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}?service=${encodeURIComponent(sel.id)}`);
+        }}
+      />
       <p className="lead">
         Nine stages take one journey from a description to an agreed target.
         Each stage waits for your approval before the next one builds on it.
@@ -453,6 +469,7 @@ export default function App() {
             </>
           ) : (
             <Overview
+              api={api}
               stages={stages}
               projectId={route.projectId}
               navigate={navigate}

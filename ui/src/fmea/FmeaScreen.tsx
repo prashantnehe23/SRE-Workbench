@@ -4,6 +4,7 @@ import type { ApiError, Fmea, FmeaRow, StageStatus } from "../api/types";
 import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { BAND_TEXT, componentName, type Direction, firstDirection, SOURCE_TEXT, type SortKey, sortRows } from "./model";
+import { ServiceMap } from "../map/ServiceMap";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -291,6 +292,7 @@ export function FmeaScreen({
   return (
     <section aria-label="FMEA">
       <h2>Failure modes and effects</h2>
+      <ServiceMap api={api} projectId={projectId} title="Service map" defaultOverlay="failure_modes" />
       {loaded.state === "loading" && <p>Loading the FMEA…</p>}
       {loaded.state === "error" && <Problem error={loaded.error} />}
       {loaded.state === "ready" && (

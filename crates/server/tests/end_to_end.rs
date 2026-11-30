@@ -549,6 +549,98 @@ async fn the_whole_journey_runs_end_to_end_in_replay_mode() {
         "{dash}"
     );
 
+    // S13.4: the shared service map, on the real fixture, against the facts it summarises.
+    let map = client
+        .ok("GET", &format!("/api/projects/{project}/service-map"), None)
+        .await;
+    valid_schema("ServiceMap", &map);
+    assert_eq!(map["lens"], "journey");
+    let node = |m: &Value, id: &str| -> Value {
+        m["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} not on the map: {m}"))
+    };
+    let pay = node(&map, "service:payment");
+    assert_eq!(pay["criticality"]["label"], "critical", "{pay}");
+    assert!(pay["requests"].as_u64().unwrap() > 0, "{pay}");
+    assert!(pay["p95_ms"].as_f64().unwrap() > 0.0, "{pay}");
+    // Failure-mode badges equal core's bands over the approved failure modes, by service.
+    let checkout = node(&map, "service:checkout");
+    let banded = |svc: &str, band: sre_core::priority::Band| -> u64 {
+        all_facts(ws.as_ref(), &project)
+            .iter()
+            .filter(|f| f.kind == NodeKind::FailureMode && f.status == Status::Approved)
+            .filter_map(|f| serde_json::from_value::<sre_core::FailureMode>(f.body.clone()).ok())
+            .filter(|fm| {
+                all_facts(ws.as_ref(), &project)
+                    .iter()
+                    .any(|c| c.id == fm.component_id.as_str() && c.body["service_id"] == svc)
+            })
+            .filter(|fm| fm.priority().band == band)
+            .count() as u64
+    };
+    assert_eq!(
+        checkout["failure_modes"]["critical"].as_u64().unwrap(),
+        banded("service:checkout", sre_core::priority::Band::Critical)
+    );
+    assert_eq!(
+        checkout["failure_modes"]["high"].as_u64().unwrap(),
+        banded("service:checkout", sre_core::priority::Band::High)
+    );
+    assert!(
+        checkout["failure_modes"]["critical"].as_u64().unwrap()
+            + checkout["failure_modes"]["high"].as_u64().unwrap()
+            > 0
+    );
+    // Every approved SLI here is measured at a checkout component.
+    let approved_slis = all_facts(ws.as_ref(), &project)
+        .iter()
+        .filter(|f| f.kind == NodeKind::Sli && f.status == Status::Approved)
+        .count() as u64;
+    assert_eq!(
+        checkout["sli_points"].as_u64().unwrap(),
+        approved_slis,
+        "{checkout}"
+    );
+    let call = map["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "CALLS|service:checkout|service:payment")
+        .unwrap_or_else(|| panic!("no checkout -> payment call: {map}"))
+        .clone();
+    assert_eq!(call["mode"], "sync");
+    let everything = client
+        .ok(
+            "GET",
+            &format!("/api/projects/{project}/service-map?lens=all"),
+            None,
+        )
+        .await;
+    valid_schema("ServiceMap", &everything);
+    assert!(
+        everything["nodes"].as_array().unwrap().len() >= map["nodes"].as_array().unwrap().len()
+    );
+    assert!(
+        everything["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["on_journey"] == false)
+    );
+    let (s, _) = client
+        .call(
+            "GET",
+            &format!("/api/projects/{project}/service-map?lens=nope"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
     // ---- DESIGN.md 12.1: every invariant holds after the run ----
     // (Invariant 1 was also checked at each stage's validation, invariant 2 on the prompts and
     // invariant 8 by re-running the FMEA, above.)
@@ -971,4 +1063,16 @@ fn find_service<'a>(view: &'a Value, id: &str) -> &'a Value {
         }
     }
     walk(view, id).unwrap_or_else(|| panic!("{id} not in the service view: {view}"))
+}
+
+fn valid_schema(name: &str, v: &Value) {
+    let doc: Value = serde_yaml_ng::from_str(
+        &std::fs::read_to_string(repo_root().join("api/openapi.yaml")).unwrap(),
+    )
+    .unwrap();
+    let wrapped =
+        json!({"$ref": format!("#/components/schemas/{name}"), "components": doc["components"]});
+    let validator = jsonschema::validator_for(&wrapped).unwrap();
+    let errors: Vec<String> = validator.iter_errors(v).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
 }

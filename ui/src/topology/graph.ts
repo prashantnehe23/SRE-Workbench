@@ -25,6 +25,10 @@ export interface Theme {
   measured: string;
   measuredLine: string;
   selected: string;
+  /** S13.4 map overlays. */
+  high: string;
+  sli: string;
+  noData: string;
 }
 
 /** Read the colours the page is using now. */
@@ -43,6 +47,9 @@ export function currentTheme(container: HTMLElement): Theme {
     measured: token("--map-measured"),
     measuredLine: token("--map-measured-line"),
     selected: token("--map-selected"),
+    high: token("--map-high"),
+    sli: token("--map-sli"),
+    noData: token("--map-nodata"),
   };
 }
 
@@ -97,6 +104,14 @@ export function stylesheet(theme: Theme, large: boolean): cytoscape.StylesheetJs
     // Where an SLI is measured: the one node a card is about.
     { selector: "node.measured", style: { "background-color": theme.measured, "border-color": theme.measuredLine, width: 30, height: 30, "font-weight": "bold" } },
     { selector: "edge.conflicted", style: { width: 5, "line-color": theme.measured, "target-arrow-color": theme.measured } },
+    // S13.4 shared map overlays: the label says the value; the colour repeats it.
+    { selector: "node.crit-critical, node.fm-critical", style: { "background-color": theme.critical } },
+    { selector: "node.fm-high, node.has-errors", style: { "background-color": theme.high } },
+    { selector: "node.sli-measured", style: { "background-color": theme.sli, "border-width": 4, "border-color": theme.sli } },
+    { selector: "node.no-data, node.crit-unknown", style: { "background-color": theme.noData, "border-style": "dashed" } },
+    { selector: "node.off-journey", style: { opacity: 0.5 } },
+    { selector: "node.proposed", style: { "border-style": "dotted", "border-width": 3 } },
+    { selector: "edge.proposed", style: { "line-style": "dotted" } },
     { selector: ":selected", style: { "border-width": 4, "border-color": theme.selected, "overlay-opacity": 0.15, "overlay-color": theme.selected } },
   ];
 }

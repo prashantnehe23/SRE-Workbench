@@ -246,3 +246,34 @@ tr.fact[data-trust="proposed"] > td:not(.computed-cell) { background: var(--ai-s
 .warnings { margin: 0; padding-left: 1.2rem; color: var(--warn-fg); }
 .gate-fields { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: flex-end; margin: 0.4rem 0 0.6rem; }
 .gate-fields label { flex-direction: column; align-items: stretch; gap: 0.25rem; }
+
+/* S13.4: the shared service map. */
+.service-map { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.map-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.map-head h3 { margin: 0; margin-right: auto; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; min-height: 36px; padding: 0 0.8rem; background: var(--surface); color: var(--text-2); font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hover); }
+.map-overlay { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; }
+.map-overlay select { min-height: 36px; padding: 0.2rem 0.5rem; }
+.map-canvas { height: 360px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.service-map.compact .map-canvas { height: 240px; }
+.map-legend, .map-nodes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; font-size: 0.82rem; color: var(--text-2); }
+.map-legend li { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--map-node); border: 2px solid var(--map-node-line); }
+.swatch.crit-critical, .swatch.fm-critical { background: var(--map-critical); }
+.swatch.fm-high, .swatch.has-errors { background: var(--map-high); }
+.swatch.sli-measured { background: var(--map-sli); border-color: var(--map-sli); }
+.swatch.no-data, .swatch.crit-unknown { background: var(--map-nodata); border-style: dashed; }
+.swatch.off-journey { opacity: 0.5; }
+.swatch.proposed { border-style: dotted; }
+.swatch.sync, .swatch.async, .swatch.conflicted { width: 22px; height: 0; border-radius: 0; background: none; border: 0; border-top: 2px solid var(--map-edge); }
+.swatch.async { border-top-style: dashed; }
+.swatch.conflicted { border-top: 4px solid var(--map-measured); }
+.map-nodes li { margin: 0; }
+.map-nodes button { min-height: 32px; padding: 0 0.6rem; font-size: 0.82rem; font-weight: 500; border-color: var(--line-strong); color: var(--text-2); }
+.map-nodes button[data-cls="crit-critical"], .map-nodes button[data-cls="fm-critical"] { border-color: var(--map-critical); }
+.map-nodes button[data-cls="fm-high"], .map-nodes button[data-cls="has-errors"] { border-color: var(--map-high); }
+.map-nodes button[data-cls="sli-measured"] { border-color: var(--map-sli); }
+.map-nodes button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hover); border-color: var(--accent); }
+.map-picked { margin: 0; }

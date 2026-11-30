@@ -183,7 +183,7 @@ describe("service view screen", () => {
     drawn.fail = "no canvas";
     api();
     render(<App />);
-    expect(await screen.findByText(/The graph could not be drawn here \(no canvas\)/)).toBeTruthy();
+    expect(await screen.findByText(/The map could not be drawn here \(no canvas\)/)).toBeTruthy();
     expect(screen.getByRole("table", { name: "Criticality ranking" })).toBeTruthy();
   });
 });

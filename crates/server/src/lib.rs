@@ -15,6 +15,7 @@ mod projects;
 mod protect;
 pub mod redaction;
 mod routes;
+mod service_map;
 mod service_view;
 pub mod settings;
 mod settings_http;
@@ -204,6 +205,7 @@ pub fn app_with_shared(
             "overrideServiceLabel" => router.on(method, service_view::override_label),
             "listStages" => router.on(method, stages::list),
             "listSteps" => router.on(method, steps::list),
+            "getServiceMap" => router.on(method, service_map::get),
             "approveStep" => router.on(method, steps::approve),
             "createSlo" => router.on(method, slos::create),
             "listSlos" => router.on(method, slos::list),

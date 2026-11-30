@@ -207,6 +207,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/service-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The shared service map with its overlays (S13.4)
+         * @description One map every design step adds to. `lens=journey` (default) shows the services on the journey
+         *     (the service view); `lens=all` every service seen. Each node carries what the overlays show,
+         *     worked out on the server so the UI does no arithmetic (R3, R13): criticality (label and
+         *     criticality score, journey services only), requests, error rate and p95 latency of the
+         *     service's server and consumer spans (p95 is for display only, R6), the readable failure modes
+         *     in the Critical and High bands, and the readable SLIs measured at one of its components. A
+         *     call carries its mode and whether a source conflict touches it (R5).
+         */
+        get: operations["getServiceMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{projectId}/steps": {
         parameters: {
             query?: never;
@@ -1292,6 +1320,44 @@ export interface components {
             description: string;
             business_impact: string;
             entry_point: string;
+        };
+        ServiceMap: {
+            /** @enum {string} */
+            lens: "journey" | "all";
+            /** @description False when the service view cannot be built yet (no journey */
+            journey_available: boolean;
+            nodes: components["schemas"]["MapNode"][];
+            edges: components["schemas"]["MapEdge"][];
+        };
+        MapNode: {
+            id: string;
+            name: string;
+            status: components["schemas"]["Status"];
+            on_journey: boolean;
+            criticality: {
+                label: components["schemas"]["CriticalityLabel"];
+                /** @description The criticality score (R20). */
+                score: number;
+            } | null;
+            requests: number | null;
+            error_rate: number | null;
+            /** @description Display only (R6). */
+            p95_ms: number | null;
+            failure_modes: {
+                critical: number;
+                high: number;
+            };
+            sli_points: number;
+        };
+        MapEdge: {
+            id: string;
+            from: string;
+            to: string;
+            /** @enum {string} */
+            mode: "sync" | "async";
+            protocol: string;
+            status: components["schemas"]["Status"];
+            conflicted: boolean;
         };
         /**
          * @description A design step that has stages (S13.2). The redesign's Ingest step has none.
@@ -2714,6 +2780,115 @@ export interface operations {
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getServiceMap: {
+        parameters: {
+            query?: {
+                lens?: "journey" | "all";
+            };
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "lens": "journey",
+                     *       "journey_available": true,
+                     *       "nodes": [
+                     *         {
+                     *           "id": "service:checkout",
+                     *           "name": "checkout",
+                     *           "status": "approved",
+                     *           "on_journey": true,
+                     *           "criticality": {
+                     *             "label": "critical",
+                     *             "score": 1
+                     *           },
+                     *           "requests": 433,
+                     *           "error_rate": 0.078,
+                     *           "p95_ms": 612.4,
+                     *           "failure_modes": {
+                     *             "critical": 2,
+                     *             "high": 3
+                     *           },
+                     *           "sli_points": 2
+                     *         },
+                     *         {
+                     *           "id": "service:payment",
+                     *           "name": "payment",
+                     *           "status": "approved",
+                     *           "on_journey": true,
+                     *           "criticality": {
+                     *             "label": "critical",
+                     *             "score": 0.92
+                     *           },
+                     *           "requests": 433,
+                     *           "error_rate": 0.051,
+                     *           "p95_ms": 188,
+                     *           "failure_modes": {
+                     *             "critical": 1,
+                     *             "high": 1
+                     *           },
+                     *           "sli_points": 1
+                     *         },
+                     *         {
+                     *           "id": "service:kafka",
+                     *           "name": "kafka",
+                     *           "status": "verified",
+                     *           "on_journey": true,
+                     *           "criticality": {
+                     *             "label": "not_critical",
+                     *             "score": 0.31
+                     *           },
+                     *           "requests": null,
+                     *           "error_rate": null,
+                     *           "p95_ms": null,
+                     *           "failure_modes": {
+                     *             "critical": 0,
+                     *             "high": 0
+                     *           },
+                     *           "sli_points": 0
+                     *         }
+                     *       ],
+                     *       "edges": [
+                     *         {
+                     *           "id": "CALLS|service:checkout|service:payment",
+                     *           "from": "service:checkout",
+                     *           "to": "service:payment",
+                     *           "mode": "sync",
+                     *           "protocol": "grpc",
+                     *           "status": "approved",
+                     *           "conflicted": true
+                     *         },
+                     *         {
+                     *           "id": "CALLS|service:checkout|service:kafka",
+                     *           "from": "service:checkout",
+                     *           "to": "service:kafka",
+                     *           "mode": "async",
+                     *           "protocol": "kafka",
+                     *           "status": "approved",
+                     *           "conflicted": false
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ServiceMap"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ApiError, CriticalityLabel, ServiceCriticality, ServiceViewData, StageStatus } from "../api/types";
 import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
-import { drawGraph } from "../topology/graph";
-import { INPUT_TEXT, labelLine, LABEL_TEXT, score, toElements } from "./model";
+import { ServiceMap } from "../map/ServiceMap";
+import { INPUT_TEXT, labelLine, LABEL_TEXT, score } from "./model";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -123,21 +123,7 @@ function Loaded({
   stageStatus: StageStatus | undefined;
   onChanged: () => void;
 }) {
-  const elements = useMemo(() => toElements(view), [view]);
-  const container = useRef<HTMLDivElement | null>(null);
-  const [drawError, setDrawError] = useState<string | null>(null);
   const [runError, setRunError] = useState<ApiError | null>(null);
-  useEffect(() => {
-    const el = container.current;
-    if (!el || elements.length === 0) return;
-    try {
-      const handle = drawGraph(el, elements, () => undefined);
-      setDrawError(null);
-      return () => handle.destroy();
-    } catch (error) {
-      setDrawError(error instanceof Error ? error.message : "The graph could not be drawn.");
-    }
-  }, [elements]);
 
   const canEdit = stageStatus === "awaiting_approval";
   const run = async () => {
@@ -177,21 +163,8 @@ function Loaded({
           ))}
         </ol>
       )}
-      <p className="legend">
-        Bigger node: higher criticality score. Orange with <em>(critical)</em>: labelled critical. Double border: a person
-        overrode the label. Dashed line: asynchronous call. The score is computed from four inputs, not by a model.
-      </p>
-      <div
-        ref={container}
-        className="topology-graph"
-        role="img"
-        aria-label={`Service graph: ${view.services.length} services, sized by criticality score. The table below shows the same facts.`}
-      />
-      {drawError && (
-        <p role="alert" className="problem">
-          The graph could not be drawn here ({drawError}). The table below shows the same facts.
-        </p>
-      )}
+      {/* S13.4: the shared map, this journey, criticality overlay. */}
+      <ServiceMap api={api} projectId={projectId} title="Service map" defaultLens="journey" defaultOverlay="criticality" />
       <h3>Ranking</h3>
       <div className="table-wrap" tabIndex={0}>
       <table aria-label="Criticality ranking">

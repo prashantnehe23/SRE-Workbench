@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { ok, useLoad } from "../load";
-import { drawGraph } from "./graph";
-import { describe, type Detail, type Selection, toElements, toModel, type Topology } from "./model";
+import { describe, type Detail, type Selection, toModel, type Topology } from "./model";
+import { ServiceMap } from "../map/ServiceMap";
 import { FactBadges, factFrame } from "../trust/Trust";
 
 function sameSelection(a: Selection, b: Selection): boolean {
@@ -64,59 +64,22 @@ function FactPanel({ detail, onOpenEvidence }: { detail: Detail; onOpenEvidence:
   );
 }
 
-function Loaded({ topology }: { topology: Topology }) {
+function Loaded({ topology, api, projectId }: { topology: Topology; api: ApiClient; projectId: string }) {
   const model = useMemo(() => toModel(topology), [topology]);
-  const elements = useMemo(() => toElements(model), [model]);
   const [selected, setSelected] = useState<Selection>(null);
-  const [drawError, setDrawError] = useState<string | null>(null);
-  const container = useRef<HTMLDivElement | null>(null);
-  const handle = useRef<ReturnType<typeof drawGraph> | null>(null);
-
-  useEffect(() => {
-    const el = container.current;
-    if (!el || elements.length === 0) return;
-    try {
-      handle.current = drawGraph(el, elements, setSelected);
-      setDrawError(null);
-    } catch (error) {
-      setDrawError(error instanceof Error ? error.message : "The graph could not be drawn.");
-    }
-    return () => {
-      handle.current?.destroy();
-      handle.current = null;
-    };
-  }, [elements]);
-
-  useEffect(() => {
-    handle.current?.select(selected);
-  }, [selected]);
-
   const detail = describe(topology, selected);
   const conflictedCount = model.calls.filter((c) => c.conflicted).length;
 
   return (
     <div className="topology">
-      <p className="legend">
-        Solid line: synchronous call. Dashed line: asynchronous (labelled <em>async</em>). Thick orange line: sources disagree (
-        <em>conflict</em>). Faded line (dotted if synchronous, still dashed if asynchronous): declared in a manifest, never seen in traces (tagged <em>declared only</em> in the list of calls). Dashed, tan node: a
-        service only a manifest declares.
-      </p>
       <p>
-        {model.services.length} services, {model.calls.length} calls, {conflictedCount} in conflict.
+        {model.services.length} services, {model.calls.length} calls, {conflictedCount} in conflict. Declared-only calls (in a
+        manifest, never seen in traces) are tagged in the list of calls.
       </p>
+      {/* S13.4: the shared map, everything seen; a click opens the service's or the call's facts. */}
+      <ServiceMap api={api} projectId={projectId} title="Service map" defaultLens="all" onSelect={setSelected} />
       <div className="topology-body">
-        <div
-          ref={container}
-          className="topology-graph"
-          role="img"
-          aria-label={`Service graph with ${model.services.length} services and ${model.calls.length} calls. The lists below show the same facts.`}
-        />
         <aside aria-label="Selected fact" className="topology-side">
-          {drawError && (
-            <p role="alert" className="problem">
-              The graph could not be drawn here ({drawError}). The lists below show the same facts.
-            </p>
-          )}
           {detail ? (
             <FactPanel detail={detail} onOpenEvidence={(id) => setSelected({ type: "evidence", id })} />
           ) : (
@@ -182,7 +145,7 @@ export function TopologyView({ api, projectId }: { api: ApiClient; projectId: st
       {loaded.state === "ready" && loaded.value.nodes.length === 0 && (
         <p>No topology yet. It appears once the topology stage has run.</p>
       )}
-      {loaded.state === "ready" && loaded.value.nodes.length > 0 && <Loaded topology={loaded.value} />}
+      {loaded.state === "ready" && loaded.value.nodes.length > 0 && <Loaded topology={loaded.value} api={api} projectId={projectId} />}
     </section>
   );
 }

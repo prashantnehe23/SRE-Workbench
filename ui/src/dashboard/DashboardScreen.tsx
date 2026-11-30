@@ -19,6 +19,7 @@ import {
   statusOf,
 } from "./model";
 import { Computed, ComputedNote, EvidenceChip, FactBadges, TrustState, factFrame } from "../trust/Trust";
+import { ServiceMap } from "../map/ServiceMap";
 
 function Problem({ error }: { error: ApiError }) {
   return (
@@ -265,6 +266,7 @@ export function DashboardScreen({
   return (
     <section aria-label="Dashboard">
       <h2>Dashboard</h2>
+      <ServiceMap api={api} projectId={projectId} title="Service map" defaultOverlay="sli" />
       <p className="lead">
         The journey, the services that carry it, and where each SLI is measured.
         A marker shows how its error budget is doing.

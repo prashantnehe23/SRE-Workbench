@@ -1,9 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { FmeaRow } from "../api/types";
 import { errorExample, example, gatesFor, mockApi } from "../test-support/contract";
 import { sortRows } from "./model";
+
+// The shared service map (S13.4) draws with Cytoscape, which jsdom cannot paint.
+vi.mock("../topology/graph", () => ({
+  drawGraph: () => ({ destroy: () => undefined, select: () => undefined, cy: {} }),
+}));
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 

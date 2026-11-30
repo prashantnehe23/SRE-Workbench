@@ -262,11 +262,16 @@ describe("SLI review screen", () => {
       (await screen.findAllByRole("img", { name: /Where .* is measured/ }))
         .length,
     ).toBe(3);
-    const labels = (drawn.elements[0] as { data: { label?: string } }[])
+    // The shared service map (S13.4) is drawn too; the first card's own drawing is the one with the
+    // measured component.
+    const card = drawn.elements.find((els) =>
+      (els as { classes?: string }[]).some((e) => e.classes === "measured"),
+    ) as unknown[];
+    const labels = (card as { data: { label?: string } }[])
       .map((e) => e.data.label)
       .filter(Boolean);
     expect(labels).toEqual(["Charge (checkout)", "frontend", "payment"]);
-    const here = (drawn.elements[0] as { classes?: string }[]).filter(
+    const here = (card as { classes?: string }[]).filter(
       (e) => e.classes === "measured",
     );
     expect(here).toHaveLength(1);
