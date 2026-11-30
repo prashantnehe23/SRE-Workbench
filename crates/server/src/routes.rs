@@ -160,6 +160,16 @@ pub const ROUTES: &[Route] = &[
     r("POST", "/api/projects/{projectId}/slos", "createSlo"),
     r("GET", "/api/projects/{projectId}/slos/{sloId}", "getSlo"),
     r(
+        "GET",
+        "/api/projects/{projectId}/slos/{sloId}/policy-draft",
+        "getPolicyDraft",
+    ),
+    r(
+        "POST",
+        "/api/projects/{projectId}/slos/{sloId}/policy-approval",
+        "approveSloPolicy",
+    ),
+    r(
         "PATCH",
         "/api/projects/{projectId}/slos/{sloId}",
         "updateSlo",

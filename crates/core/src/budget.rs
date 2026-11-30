@@ -147,3 +147,54 @@ pub fn window_counts(buckets: impl IntoIterator<Item = (i64, u64, u64)>, now: i6
             valid: acc.valid.saturating_add(valid),
         })
 }
+
+/// How loudly a burn-rate alert speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    /// Wake someone: the budget is going fast.
+    Page,
+    /// Raise a ticket: the budget is going steadily.
+    Ticket,
+}
+
+/// One multi-window burn-rate alert: it fires when the burn rate is at or above `burn_rate` over
+/// BOTH the long window and the short one. The short window stops it firing on a spike that has
+/// already ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BurnAlert {
+    pub burn_rate: f64,
+    pub long_window_minutes: u32,
+    pub short_window_minutes: u32,
+    pub severity: Severity,
+}
+
+impl BurnAlert {
+    /// The share of the whole 30-day budget spent by the time this alert fires: the burn rate over
+    /// the long window, as a fraction of the SLO window. 14.4x for an hour is 2%.
+    pub fn budget_share(&self) -> f64 {
+        self.burn_rate * f64::from(self.long_window_minutes) / WINDOW_MINUTES
+    }
+}
+
+/// The three standard alerts (the Google SRE Workbook pattern): 14.4x over 1 hour, 6x over 6 hours,
+/// 1x over 3 days, each confirmed by a shorter window.
+pub const BURN_ALERTS: [BurnAlert; 3] = [
+    BurnAlert {
+        burn_rate: 14.4,
+        long_window_minutes: 60,
+        short_window_minutes: 5,
+        severity: Severity::Page,
+    },
+    BurnAlert {
+        burn_rate: 6.0,
+        long_window_minutes: 360,
+        short_window_minutes: 30,
+        severity: Severity::Page,
+    },
+    BurnAlert {
+        burn_rate: 1.0,
+        long_window_minutes: 4_320,
+        short_window_minutes: 360,
+        severity: Severity::Ticket,
+    },
+];

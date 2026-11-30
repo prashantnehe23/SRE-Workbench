@@ -182,6 +182,225 @@ function AgreementForm({
   );
 }
 
+/** The error budget policy of an agreed SLO: draft it, edit it, and have named people approve it. */
+function PolicySection({
+  api,
+  projectId,
+  v,
+  onChanged,
+}: {
+  api: ApiClient;
+  projectId: string;
+  v: SloView;
+  onChanged: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [actor, setActor] = useState("");
+  const [approver, setApprover] = useState("");
+  const [role, setRole] = useState<ApproverRole>("sre");
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const params = { path: { projectId, sloId: v.slo.id } };
+  const policy = v.error_budget_policy;
+  const run = async (work: () => Promise<unknown>, fallback: string) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await work();
+      return true;
+    } catch (e) {
+      setError(asApiError(e, fallback));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const draft = async () => {
+    let drafted = "";
+    const done = await run(async () => {
+      const d = await ok(
+        api.GET("/api/projects/{projectId}/slos/{sloId}/policy-draft", {
+          params,
+        }),
+      );
+      drafted = d.draft;
+    }, "The draft could not be made.");
+    if (done) {
+      setText(drafted);
+      setEditing(true);
+    }
+  };
+  const save = async () => {
+    const done = await run(
+      () =>
+        ok(
+          api.PATCH("/api/projects/{projectId}/slos/{sloId}", {
+            params,
+            body: { actor: actor.trim(), error_budget_policy: text },
+          }),
+        ),
+      "The policy could not be saved.",
+    );
+    if (done) {
+      setEditing(false);
+      onChanged();
+    }
+  };
+  const approve = async () => {
+    const done = await run(
+      () =>
+        ok(
+          api.POST("/api/projects/{projectId}/slos/{sloId}/policy-approval", {
+            params,
+            body: { name: approver.trim(), role },
+          }),
+        ),
+      "The approval could not be recorded.",
+    );
+    if (done) {
+      setApprover("");
+      onChanged();
+    }
+  };
+  return (
+    <section aria-label="Error budget policy">
+      <h3>Error budget policy</h3>
+      {editing ? (
+        <form
+          aria-label="Edit the policy"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <label>
+            Policy
+            <textarea
+              rows={16}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </label>
+          <p className="muted">
+            {policy
+              ? "Saving a changed policy means its approvals are taken back: it must be approved again."
+              : "Nothing is saved until you save it, under your name."}
+          </p>
+          <label>
+            Your name
+            <input value={actor} onChange={(e) => setActor(e.target.value)} />
+          </label>{" "}
+          <button
+            type="submit"
+            disabled={busy || !actor.trim() || !text.trim()}
+          >
+            Save policy
+          </button>{" "}
+          <button type="button" onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+        </form>
+      ) : policy ? (
+        <>
+          <pre className="policy">{policy}</pre>
+          <p>
+            <button
+              type="button"
+              onClick={() => {
+                setText(policy);
+                setEditing(true);
+              }}
+            >
+              Edit policy
+            </button>
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            No policy yet. It says what the team does when the budget is spent
+            or goes unspent, who is told, and when it is reviewed.
+          </p>
+          <p>
+            <button type="button" disabled={busy} onClick={() => void draft()}>
+              Draft a policy
+            </button>{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setText("");
+                setEditing(true);
+              }}
+            >
+              Write my own
+            </button>
+          </p>
+        </>
+      )}
+      {policy && !editing && (
+        <>
+          <h4>Approval</h4>
+          {v.policy_approvals.length === 0 ? (
+            <p>Not approved yet. Nobody has approved this policy.</p>
+          ) : (
+            <table aria-label="Who approved the policy">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Role</th>
+                  <th>Approved on</th>
+                </tr>
+              </thead>
+              <tbody>
+                {v.policy_approvals.map((a, i) => (
+                  <tr key={`${a.name}:${a.role}:${i}`}>
+                    <td>{a.name}</td>
+                    <td>{roleLabel(a.role)}</td>
+                    <td>{dateText(a.at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <form
+            aria-label="Approve the policy"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void approve();
+            }}
+          >
+            <label>
+              Approver name
+              <input
+                value={approver}
+                onChange={(e) => setApprover(e.target.value)}
+              />
+            </label>{" "}
+            <label>
+              Role
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as ApproverRole)}
+              >
+                {ROLES.map((x) => (
+                  <option key={x.value} value={x.value}>
+                    {x.label}
+                  </option>
+                ))}
+              </select>
+            </label>{" "}
+            <button type="submit" disabled={busy || !approver.trim()}>
+              Approve policy
+            </button>
+          </form>
+        </>
+      )}
+      {error && <Problem error={error} />}
+    </section>
+  );
+}
+
 /** The agreement as it stands: the target, the window, who agreed it and what backs it (R8). */
 function Agreed({ v }: { v: SloView }) {
   return (
@@ -363,7 +582,17 @@ export function SloOptionsScreen({
           </select>
         </label>
       )}
-      {chosen && agreement && <Agreed v={agreement} />}
+      {chosen && agreement && (
+        <>
+          <Agreed v={agreement} />
+          <PolicySection
+            api={api}
+            projectId={projectId}
+            v={agreement}
+            onChanged={() => setVersion((n) => n + 1)}
+          />
+        </>
+      )}
       {chosen && options.state === "loading" && <p>Working out the options…</p>}
       {chosen && options.state === "error" && (
         <>

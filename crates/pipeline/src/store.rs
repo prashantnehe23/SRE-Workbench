@@ -58,6 +58,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "slos",
         sql: include_str!("../migrations/0007_slos.sql"),
     },
+    Migration {
+        version: 8,
+        name: "slo_policy_approvals",
+        sql: include_str!("../migrations/0008_slo_policy_approvals.sql"),
+    },
 ];
 
 /// The schema version this binary writes.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SRE Workbench API
-  version: 0.6.1
+  version: 0.7.0
   summary: Local API between the workbench server and its UI.
   description: |
     Contract between the Rust server and the TypeScript UI. The UI client is generated from this
@@ -192,6 +192,7 @@ x-examples:
     window_days: 30
     approvals: [{name: Alex Rivera, role: sre, at: 1764345600000}]
     error_budget_policy: null
+    policy_approvals: []
     origin: synthetic
     created_at: 1764345600000
   slo-status: &slo-status
@@ -1107,8 +1108,13 @@ paths:
     patch:
       operationId: updateSlo
       summary: Edit the error budget policy (audited)
+      description: |
+        Replaces the policy text of an agreed SLO, as a named person (`actor`). Nothing else about the
+        SLO can be changed here (400 for any other field). The earlier text goes to the audit log, and
+        approvals of the earlier words are taken back, because they approved something else; saving the
+        words it already has changes nothing. The text must not be empty and is at most 4,000
+        characters (400, never cut short); it is redacted for secrets.
       tags: [slos]
-      x-status: contract-only
       requestBody:
         required: true
         content:
@@ -1122,6 +1128,59 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SloView"}
               example: *slo-view
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slos/{sloId}/policy-draft:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SloId"}]
+    get:
+      operationId: getPolicyDraft
+      summary: A draft error budget policy for an agreed SLO
+      description: |
+        Four sections: what happens when the budget is spent (actions for development and for
+        operations), when it goes unspent (raise the target, or spend it on change velocity),
+        escalation (the three burn-rate alerts and who is told) and review. It is written by the
+        workbench from the SLO's own numbers and the people who agreed it, the same every time. It is
+        a starting point to edit and approve, not a decision, and it is not saved until a person saves it.
+      tags: [slos]
+      responses:
+        "200":
+          description: The draft.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PolicyDraft"}
+              example: {draft: "Error budget policy for Payment availability\n\nWhen the budget is spent\n- Development: ..."}
+        "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /api/projects/{projectId}/slos/{sloId}/policy-approval:
+    parameters: [{$ref: "#/components/parameters/ProjectId"}, {$ref: "#/components/parameters/SloId"}]
+    post:
+      operationId: approveSloPolicy
+      summary: A named person approves the error budget policy as it stands
+      description: |
+        There must be a policy (409 `conflict` otherwise) and the approver must be named
+        (422 `approver_required`), with a role of sre, development or business (400). The same name in
+        the same role is recorded once. Editing the policy takes these approvals back (R4).
+      tags: [slos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PolicyApprovalBody"}
+            example: {name: Alex Rivera, role: sre}
+      responses:
+        "200":
+          description: The SLO with its policy approvals.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SloView"}
+              example: *slo-view
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/projects/{projectId}/slos/{sloId}/export:
@@ -1893,13 +1952,17 @@ components:
     SloView:
       type: object
       additionalProperties: false
-      required: [slo, sli_id, window_days, approvals, error_budget_policy, origin, created_at]
+      required: [slo, sli_id, window_days, approvals, error_budget_policy, policy_approvals, origin, created_at]
       properties:
         slo: {$ref: "#/components/schemas/Slo"}
         sli_id: {type: string}
         window_days: {type: integer, const: 30, description: Always 30 days rolling (R7).}
         approvals: {type: array, minItems: 1, items: {$ref: "#/components/schemas/SloApproval"}}
         error_budget_policy: {type: [string, "null"]}
+        policy_approvals:
+          type: array
+          description: Who approved the policy as it now stands. An edit to the policy takes these back.
+          items: {$ref: "#/components/schemas/SloApproval"}
         origin: {$ref: "#/components/schemas/Origin"}
         created_at: {$ref: "#/components/schemas/Timestamp"}
     SloList:
@@ -1926,6 +1989,19 @@ components:
               name: {type: string, minLength: 1}
               role: {$ref: "#/components/schemas/ApproverRole"}
         error_budget_policy: {type: [string, "null"]}
+    PolicyDraft:
+      type: object
+      additionalProperties: false
+      required: [draft]
+      properties:
+        draft: {type: string, description: Plain text with four sections; the same every time for the same SLO.}
+    PolicyApprovalBody:
+      type: object
+      additionalProperties: false
+      required: [name, role]
+      properties:
+        name: {type: string, minLength: 1}
+        role: {$ref: "#/components/schemas/ApproverRole"}
     SloUpdate:
       type: object
       additionalProperties: false

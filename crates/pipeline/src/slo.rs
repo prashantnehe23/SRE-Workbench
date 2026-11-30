@@ -60,6 +60,12 @@ pub enum SloError {
     ApproverRequired,
     /// The SLI already has an agreement.
     AlreadyAgreed(String),
+    /// No such agreed SLO in this project.
+    NoSuchSlo(String),
+    /// The SLO has no error budget policy yet, so there is nothing to approve.
+    NoPolicy,
+    /// The request is not acceptable: says why.
+    Invalid(String),
     Store(String),
 }
 
@@ -76,6 +82,12 @@ impl fmt::Display for SloError {
                 "an SLO needs at least one named approver, each with a name and a role of sre, development or business"
             ),
             Self::AlreadyAgreed(id) => write!(f, "`{id}` already has an agreed SLO"),
+            Self::NoSuchSlo(id) => write!(f, "no SLO `{id}`"),
+            Self::NoPolicy => write!(
+                f,
+                "this SLO has no error budget policy yet: write or draft one before it is approved"
+            ),
+            Self::Invalid(m) => write!(f, "{m}"),
             Self::Store(m) => write!(f, "the agreement could not be stored: {m}"),
         }
     }
@@ -110,6 +122,8 @@ pub struct SloRecord {
     pub sli_id: String,
     pub approvals: Vec<Approval>,
     pub error_budget_policy: Option<String>,
+    /// Who approved the policy as it now stands (an edit takes these back).
+    pub policy_approvals: Vec<Approval>,
     pub origin: Origin,
     pub created_at: i64,
 }
@@ -123,6 +137,7 @@ impl SloRecord {
             "window_days": 30,
             "approvals": self.approvals.iter().map(|a| json!({"name": a.name, "role": a.role, "at": a.at})).collect::<Vec<_>>(),
             "error_budget_policy": self.error_budget_policy,
+            "policy_approvals": self.policy_approvals.iter().map(|a| json!({"name": a.name, "role": a.role, "at": a.at})).collect::<Vec<_>>(),
             "origin": self.origin.as_str(),
             "created_at": self.created_at,
         })
@@ -325,6 +340,30 @@ pub fn agree(
         .ok_or_else(|| SloError::Store("it was not found after being recorded".into()))
 }
 
+/// The approvals in `table` (`slo_approvals` or `slo_policy_approvals`), in the order given.
+fn approvals_of(
+    conn: &Connection,
+    table: &str,
+    project_id: &str,
+    slo_id: &str,
+) -> Result<Vec<Approval>, SloError> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT name, role, approved_at FROM {table} WHERE project_id = ?1 AND slo_id = ?2 ORDER BY position"
+        ))
+        .map_err(store)?;
+    stmt.query_map(params![project_id, slo_id], |r| {
+        Ok(Approval {
+            name: r.get(0)?,
+            role: r.get(1)?,
+            at: r.get(2)?,
+        })
+    })
+    .map_err(store)?
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(store)
+}
+
 /// One `slo_records` row.
 struct StoredRow {
     slo_id: String,
@@ -346,25 +385,14 @@ fn row_to_record(
     let Some(node) = engine.graph().get_node(&id).map_err(store)? else {
         return Ok(None);
     };
-    let mut stmt = conn
-        .prepare("SELECT name, role, approved_at FROM slo_approvals WHERE project_id = ?1 AND slo_id = ?2 ORDER BY position")
-        .map_err(store)?;
-    let approvals = stmt
-        .query_map(params![project_id, row.slo_id], |r| {
-            Ok(Approval {
-                name: r.get(0)?,
-                role: r.get(1)?,
-                at: r.get(2)?,
-            })
-        })
-        .map_err(store)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(store)?;
+    let approvals = approvals_of(conn, "slo_approvals", project_id, &row.slo_id)?;
+    let policy_approvals = approvals_of(conn, "slo_policy_approvals", project_id, &row.slo_id)?;
     Ok(Some(SloRecord {
         slo: node.body,
         sli_id: row.sli_id,
         approvals,
         error_budget_policy: row.policy,
+        policy_approvals,
         origin: Origin::parse(&row.origin),
         created_at: row.created_at,
     }))
@@ -421,4 +449,124 @@ pub fn get(
         Some(row) => row_to_record(engine, &conn, project_id, row),
         None => Ok(None),
     }
+}
+
+/// Replace the error budget policy of an agreed SLO, as a named person. The earlier text goes to the
+/// audit log, and approvals of the earlier words are taken back (they approved something else).
+/// Saving the words it already has changes nothing.
+pub fn edit_policy(
+    engine: &StageEngine,
+    project_id: &str,
+    slo_id: &Id,
+    actor: &str,
+    text: &str,
+    redactor: &Redactor,
+    now: i64,
+) -> Result<SloRecord, SloError> {
+    let _guard = engine.change_guard().map_err(store)?;
+    let actor = clean(redactor, actor, MAX_NAME);
+    if !is_named(&actor) {
+        return Err(SloError::Invalid(
+            "the policy must be edited by a named person".into(),
+        ));
+    }
+    let trimmed = text.trim();
+    if trimmed.chars().count() > MAX_POLICY {
+        return Err(SloError::Invalid(format!(
+            "the policy is at most {MAX_POLICY} characters; shorten it"
+        )));
+    }
+    let policy = clean(redactor, trimmed, MAX_POLICY);
+    if policy.is_empty() {
+        return Err(SloError::Invalid("the policy must not be empty".into()));
+    }
+    let current = get(engine, project_id, slo_id)?
+        .ok_or_else(|| SloError::NoSuchSlo(slo_id.as_str().to_owned()))?;
+    if current.error_budget_policy.as_deref() == Some(policy.as_str()) {
+        return Ok(current);
+    }
+    {
+        let conn = engine.conn().map_err(store)?;
+        let tx = conn.unchecked_transaction().map_err(store)?;
+        tx.execute(
+            "UPDATE slo_records SET error_budget_policy = ?3 WHERE project_id = ?1 AND slo_id = ?2",
+            params![project_id, slo_id.as_str(), policy],
+        )
+        .map_err(store)?;
+        let cleared = tx
+            .execute(
+                "DELETE FROM slo_policy_approvals WHERE project_id = ?1 AND slo_id = ?2",
+                params![project_id, slo_id.as_str()],
+            )
+            .map_err(store)?;
+        tx.execute(
+            "INSERT INTO audit_log (actor, action, object, before_json, after_json, at) VALUES (?1, 'slo_policy_edited', ?2, ?3, ?4, ?5)",
+            params![
+                actor,
+                slo_id.as_str(),
+                json!({"error_budget_policy": current.error_budget_policy}).to_string(),
+                json!({"error_budget_policy": policy, "approvals_taken_back": cleared}).to_string(),
+                now
+            ],
+        )
+        .map_err(store)?;
+        tx.commit().map_err(store)?;
+    }
+    get(engine, project_id, slo_id)?
+        .ok_or_else(|| SloError::Store("it was not found after being edited".into()))
+}
+
+/// Record that a named person approves the policy as it now stands. There must be a policy. The
+/// same name in the same role is recorded once.
+pub fn approve_policy(
+    engine: &StageEngine,
+    project_id: &str,
+    slo_id: &Id,
+    approver: &Approver,
+    redactor: &Redactor,
+    now: i64,
+) -> Result<SloRecord, SloError> {
+    let _guard = engine.change_guard().map_err(store)?;
+    let name = clean(redactor, &approver.name, MAX_NAME);
+    if !is_named(&name) {
+        return Err(SloError::ApproverRequired);
+    }
+    let current = get(engine, project_id, slo_id)?
+        .ok_or_else(|| SloError::NoSuchSlo(slo_id.as_str().to_owned()))?;
+    if current.error_budget_policy.is_none() {
+        return Err(SloError::NoPolicy);
+    }
+    let already = current
+        .policy_approvals
+        .iter()
+        .any(|a| a.name == name && a.role == approver.role.as_str());
+    if !already {
+        let conn = engine.conn().map_err(store)?;
+        let tx = conn.unchecked_transaction().map_err(store)?;
+        let position: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM slo_policy_approvals WHERE project_id = ?1 AND slo_id = ?2",
+                params![project_id, slo_id.as_str()],
+                |r| r.get(0),
+            )
+            .map_err(store)?;
+        tx.execute(
+            "INSERT INTO slo_policy_approvals (project_id, slo_id, position, name, role, approved_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![project_id, slo_id.as_str(), position, name, approver.role.as_str(), now],
+        )
+        .map_err(store)?;
+        tx.execute(
+            "INSERT INTO audit_log (actor, action, object, before_json, after_json, at) VALUES (?1, 'slo_policy_approved', ?2, '{}', ?3, ?4)",
+            params![
+                name,
+                slo_id.as_str(),
+                json!({"role": approver.role.as_str()}).to_string(),
+                now
+            ],
+        )
+        .map_err(store)?;
+        tx.commit().map_err(store)?;
+    }
+    get(engine, project_id, slo_id)?
+        .ok_or_else(|| SloError::Store("it was not found after being approved".into()))
 }

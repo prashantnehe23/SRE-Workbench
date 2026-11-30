@@ -60,6 +60,10 @@ function agreed(over: Json = {}): Json {
 function api(
   answer: (sliId: string) => { status: number; body: unknown },
   opts: {
+    extra?: (
+      url: URL,
+      method: string,
+    ) => { status: number; body: unknown } | undefined;
     agreements?: Json[];
     create?: { status: number; body: unknown };
   } = {},
@@ -88,6 +92,8 @@ function api(
     }
     if (p === "/api/projects/p1/slis" && method === "GET")
       return { status: 200, body: { slis: slis() } };
+    const more = opts.extra?.(url, method);
+    if (more) return more;
     if (p === "/api/projects/p1/slos" && method === "GET")
       return { status: 200, body: { slos: made } };
     if (p === "/api/projects/p1/slos" && method === "POST") {
@@ -452,5 +458,199 @@ describe("Agreeing a target", () => {
     const panel = await screen.findByRole("region", { name: "Agreed SLO" });
     expect(within(panel).getByText("99%")).toBeTruthy();
     expect(within(panel).getByText("Alex Rivera")).toBeTruthy();
+  });
+});
+
+describe("Error budget policy", () => {
+  const ok = (id: string) => ({ status: 200, body: options({ sli_id: id }) });
+  const DRAFT =
+    "Error budget policy for Checkout latency\n\nWhen the budget is spent\n- Development: freeze.";
+  const draftRoute = (url: URL, method: string) =>
+    method === "GET" && /\/slos\/.+\/policy-draft$/.test(url.pathname)
+      ? { status: 200, body: { draft: DRAFT } }
+      : undefined;
+
+  it("offers to draft a policy for an agreement that has none, and puts the draft in an editor", async () => {
+    const mock = api(ok, { agreements: [agreed()], extra: draftRoute });
+    render(<App />);
+    const panel = await screen.findByRole("region", {
+      name: "Error budget policy",
+    });
+    expect(within(panel).getByText(/no policy yet/i)).toBeTruthy();
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Draft a policy" }),
+    );
+    const editor = (await within(panel).findByLabelText(
+      "Policy",
+    )) as HTMLTextAreaElement;
+    expect(editor.value).toBe(DRAFT);
+    expect(
+      mock.calls.some(
+        (c) => c.startsWith("GET") && c.endsWith("/policy-draft"),
+      ),
+    ).toBe(true);
+    // Nothing is saved by drafting.
+    expect(mock.calls.some((c) => c.startsWith("PATCH"))).toBe(false);
+  });
+
+  it("saves the edited policy under the name of the person who edited it", async () => {
+    const saved = agreed({
+      error_budget_policy: "Freeze releases when the budget is spent.",
+    });
+    const mock = api(ok, {
+      agreements: [agreed()],
+      extra: (url, method) =>
+        method === "PATCH"
+          ? { status: 200, body: saved }
+          : draftRoute(url, method),
+    });
+    render(<App />);
+    const panel = await screen.findByRole("region", {
+      name: "Error budget policy",
+    });
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Draft a policy" }),
+    );
+    const editor = await within(panel).findByLabelText("Policy");
+    const save = within(panel).getByRole("button", {
+      name: "Save policy",
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true); // no name yet
+    fireEvent.change(editor, {
+      target: { value: "Freeze releases when the budget is spent." },
+    });
+    fireEvent.change(within(panel).getByLabelText("Your name"), {
+      target: { value: " Alex Rivera " },
+    });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(mock.calls.some((c) => c.startsWith("PATCH"))).toBe(true),
+    );
+    expect(mock.bodies.find((b) => b.call.startsWith("PATCH"))?.body).toEqual({
+      actor: "Alex Rivera",
+      error_budget_policy: "Freeze releases when the budget is spent.",
+    });
+  });
+
+  it("shows a saved policy, who approved it, and when", async () => {
+    api(ok, {
+      agreements: [
+        agreed({
+          error_budget_policy: "The policy text.",
+          policy_approvals: [
+            { name: "Alex Rivera", role: "sre", at: 1764345600000 },
+          ],
+        }),
+      ],
+    });
+    render(<App />);
+    const panel = await screen.findByRole("region", {
+      name: "Error budget policy",
+    });
+    expect(within(panel).getByText("The policy text.")).toBeTruthy();
+    const rows = within(
+      within(panel).getByRole("table", { name: "Who approved the policy" }),
+    )
+      .getAllByRole("row")
+      .slice(1);
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!).getByText("Alex Rivera")).toBeTruthy();
+    expect(within(rows[0]!).getByText("SRE")).toBeTruthy();
+    expect(within(rows[0]!).getByText("2025-11-28")).toBeTruthy();
+  });
+
+  it("says plainly when nobody has approved the policy yet, and takes an approver's name and role", async () => {
+    const approved = agreed({
+      error_budget_policy: "The policy text.",
+      policy_approvals: [
+        { name: "Sam Okafor", role: "business", at: 1764345600000 },
+      ],
+    });
+    const mock = api(ok, {
+      agreements: [agreed({ error_budget_policy: "The policy text." })],
+      extra: (_url, method) =>
+        method === "POST" ? { status: 200, body: approved } : undefined,
+    });
+    render(<App />);
+    const panel = await screen.findByRole("region", {
+      name: "Error budget policy",
+    });
+    expect(within(panel).getByText(/not approved yet/i)).toBeTruthy();
+    const approve = within(panel).getByRole("button", {
+      name: "Approve policy",
+    }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    fireEvent.change(within(panel).getByLabelText("Approver name"), {
+      target: { value: "Sam Okafor" },
+    });
+    fireEvent.change(within(panel).getByLabelText("Role"), {
+      target: { value: "business" },
+    });
+    fireEvent.click(approve);
+    await waitFor(() =>
+      expect(
+        mock.calls.some(
+          (c) => c.startsWith("POST") && c.endsWith("/policy-approval"),
+        ),
+      ).toBe(true),
+    );
+    expect(
+      mock.bodies.find((b) => b.call.endsWith("/policy-approval"))?.body,
+    ).toEqual({ name: "Sam Okafor", role: "business" });
+  });
+
+  it("lets the policy be edited again, starting from what it says now", async () => {
+    api(ok, {
+      agreements: [agreed({ error_budget_policy: "The policy text." })],
+    });
+    render(<App />);
+    const panel = await screen.findByRole("region", {
+      name: "Error budget policy",
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: "Edit policy" }));
+    const editor = (await within(panel).findByLabelText(
+      "Policy",
+    )) as HTMLTextAreaElement;
+    expect(editor.value).toBe("The policy text.");
+    expect(within(panel).getByText(/approvals are taken back/i)).toBeTruthy();
+  });
+
+  it("shows the server's reason when the policy cannot be saved or approved", async () => {
+    api(ok, {
+      agreements: [agreed({ error_budget_policy: "The policy text." })],
+      extra: (_url, method) =>
+        method === "POST"
+          ? {
+              status: 422,
+              body: {
+                ...errorExample(),
+                code: "approver_required",
+                message: "an SLO needs at least one named approver",
+              },
+            }
+          : undefined,
+    });
+    render(<App />);
+    const panel = await screen.findByRole("region", {
+      name: "Error budget policy",
+    });
+    fireEvent.change(within(panel).getByLabelText("Approver name"), {
+      target: { value: "X" },
+    });
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Approve policy" }),
+    );
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toContain("approver_required");
+  });
+
+  it("does not offer a policy for an SLI that has no agreement yet", async () => {
+    api(ok);
+    render(<App />);
+    await screen.findAllByRole("article");
+    expect(
+      screen.queryByRole("region", { name: "Error budget policy" }),
+    ).toBeNull();
   });
 });

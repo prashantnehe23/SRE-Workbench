@@ -203,3 +203,23 @@ fn the_rolling_window_counts_the_buckets_of_the_last_30_days_and_no_others() {
         "the minute at now + 60 is now inside and the oldest one has left"
     );
 }
+
+#[test]
+fn the_burn_rate_alerts_are_the_three_standard_windows_and_each_uses_its_budget_share() {
+    use sre_core::budget::{BURN_ALERTS, Severity};
+    // 14.4x over 1 hour with a 5 minute check; 6x over 6 hours with 30 minutes; 1x over 3 days with 6 hours.
+    let got: Vec<(f64, u32, u32)> = BURN_ALERTS
+        .iter()
+        .map(|a| (a.burn_rate, a.long_window_minutes, a.short_window_minutes))
+        .collect();
+    assert_eq!(got, vec![(14.4, 60, 5), (6.0, 360, 30), (1.0, 4_320, 360)]);
+    assert_eq!(
+        BURN_ALERTS.map(|a| a.severity),
+        [Severity::Page, Severity::Page, Severity::Ticket]
+    );
+    // The share of the whole 30-day budget each one spends before it fires: 2%, 5% and 10%.
+    let shares: Vec<f64> = BURN_ALERTS.iter().map(|a| a.budget_share()).collect();
+    for (got, want) in shares.iter().zip([0.02, 0.05, 0.10]) {
+        assert!((got - want).abs() < 1e-9, "{got} vs {want}");
+    }
+}

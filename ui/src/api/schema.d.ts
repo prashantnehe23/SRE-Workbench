@@ -751,8 +751,67 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Edit the error budget policy (audited) */
+        /**
+         * Edit the error budget policy (audited)
+         * @description Replaces the policy text of an agreed SLO, as a named person (`actor`). Nothing else about the
+         *     SLO can be changed here (400 for any other field). The earlier text goes to the audit log, and
+         *     approvals of the earlier words are taken back, because they approved something else; saving the
+         *     words it already has changes nothing. The text must not be empty and is at most 4,000
+         *     characters (400, never cut short); it is redacted for secrets.
+         */
         patch: operations["updateSlo"];
+        trace?: never;
+    };
+    "/api/projects/{projectId}/slos/{sloId}/policy-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sloId: components["parameters"]["SloId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A draft error budget policy for an agreed SLO
+         * @description Four sections: what happens when the budget is spent (actions for development and for
+         *     operations), when it goes unspent (raise the target, or spend it on change velocity),
+         *     escalation (the three burn-rate alerts and who is told) and review. It is written by the
+         *     workbench from the SLO's own numbers and the people who agreed it, the same every time. It is
+         *     a starting point to edit and approve, not a decision, and it is not saved until a person saves it.
+         */
+        get: operations["getPolicyDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/slos/{sloId}/policy-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sloId: components["parameters"]["SloId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A named person approves the error budget policy as it stands
+         * @description There must be a policy (409 `conflict` otherwise) and the approver must be named
+         *     (422 `approver_required`), with a role of sre, development or business (400). The same name in
+         *     the same role is recorded once. Editing the policy takes these approvals back (R4).
+         */
+        post: operations["approveSloPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/projects/{projectId}/slos/{sloId}/export": {
@@ -1502,6 +1561,8 @@ export interface components {
             window_days: 30;
             approvals: components["schemas"]["SloApproval"][];
             error_budget_policy: string | null;
+            /** @description Who approved the policy as it now stands. An edit to the policy takes these back. */
+            policy_approvals: components["schemas"]["SloApproval"][];
             origin: components["schemas"]["Origin"];
             created_at: components["schemas"]["Timestamp"];
         };
@@ -1516,6 +1577,14 @@ export interface components {
                 role: components["schemas"]["ApproverRole"];
             }[];
             error_budget_policy?: string | null;
+        };
+        PolicyDraft: {
+            /** @description Plain text with four sections; the same every time for the same SLO. */
+            draft: string;
+        };
+        PolicyApprovalBody: {
+            name: string;
+            role: components["schemas"]["ApproverRole"];
         };
         SloUpdate: {
             actor: string;
@@ -4306,6 +4375,7 @@ export interface operations {
                      *             }
                      *           ],
                      *           "error_budget_policy": null,
+                     *           "policy_approvals": [],
                      *           "origin": "synthetic",
                      *           "created_at": 1764345600000
                      *         }
@@ -4377,6 +4447,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "error_budget_policy": null,
+                     *       "policy_approvals": [],
                      *       "origin": "synthetic",
                      *       "created_at": 1764345600000
                      *     }
@@ -4435,6 +4506,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "error_budget_policy": null,
+                     *       "policy_approvals": [],
                      *       "origin": "synthetic",
                      *       "created_at": 1764345600000
                      *     }
@@ -4500,6 +4572,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "error_budget_policy": null,
+                     *       "policy_approvals": [],
                      *       "origin": "synthetic",
                      *       "created_at": 1764345600000
                      *     }
@@ -4507,6 +4580,107 @@ export interface operations {
                     "application/json": components["schemas"]["SloView"];
                 };
             };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getPolicyDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sloId: components["parameters"]["SloId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "draft": "Error budget policy for Payment availability\n\nWhen the budget is spent\n- Development: ..."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyDraft"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    approveSloPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sloId: components["parameters"]["SloId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Alex Rivera",
+                 *       "role": "sre"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyApprovalBody"];
+            };
+        };
+        responses: {
+            /** @description The SLO with its policy approvals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "slo": {
+                     *         "id": "slo:payment-availability",
+                     *         "name": "Payment availability",
+                     *         "target": 0.999,
+                     *         "envelope": {
+                     *           "source": "code",
+                     *           "confidence": 0.9,
+                     *           "evidence_ref": "src/checkout/main.go:120-130",
+                     *           "commit": "abc1234",
+                     *           "stage": "code",
+                     *           "status": "verified",
+                     *           "created_at": 1764345600000
+                     *         }
+                     *       },
+                     *       "sli_id": "sli:payment-availability",
+                     *       "window_days": 30,
+                     *       "approvals": [
+                     *         {
+                     *           "name": "Alex Rivera",
+                     *           "role": "sre",
+                     *           "at": 1764345600000
+                     *         }
+                     *       ],
+                     *       "error_budget_policy": null,
+                     *       "policy_approvals": [],
+                     *       "origin": "synthetic",
+                     *       "created_at": 1764345600000
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SloView"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

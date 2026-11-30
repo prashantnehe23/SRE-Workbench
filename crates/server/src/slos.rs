@@ -11,7 +11,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pipeline::gate::Role;
 use pipeline::slo::{
-    Approver, NewSlo, SloError, agree, get as get_slo, list as list_slos, origin_for,
+    Approver, NewSlo, SloError, agree, approve_policy, edit_policy, get as get_slo,
+    list as list_slos, origin_for,
 };
 use serde_json::{Value, json};
 use sre_core::redact::Redactor;
@@ -47,7 +48,11 @@ fn bad(field: &str, m: impl Into<String>) -> Failure {
 fn failure(e: SloError) -> Failure {
     let message = e.to_string();
     Box::new(match e {
-        SloError::NoSuchSli(_) => ApiError::not_found(message),
+        SloError::NoSuchSli(_) | SloError::NoSuchSlo(_) => ApiError::not_found(message),
+        SloError::NoPolicy => ApiError::conflict("conflict", message),
+        SloError::Invalid(_) => {
+            ApiError::invalid_request("the request is not valid", &[("body", message.clone())])
+        }
         SloError::SliNotApproved => ApiError::conflict("sli_not_approved", message),
         SloError::ApproverRequired => ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -222,6 +227,124 @@ pub async fn get(
             .map_err(failure)?
             .map(|r| r.json())
             .ok_or_else(|| Box::new(ApiError::not_found(format!("no SLO `{slo_id}`"))))
+    })
+    .await
+}
+
+/// The SLO an id names, or 404. A project with no run has none.
+fn find(
+    ws: &Arc<dyn Workspace>,
+    project_id: &str,
+    slo_id: &str,
+) -> Result<(Arc<pipeline::gate::Gate>, Id), Failure> {
+    let none = || Box::new(ApiError::not_found(format!("no SLO `{slo_id}`")));
+    let gate = gate_of(ws, project_id)?.ok_or_else(none)?;
+    let id = Id::new(slo_id).map_err(|_| none())?;
+    get_slo(gate.engine(), project_id, &id)
+        .map_err(failure)?
+        .ok_or_else(none)?;
+    Ok((gate, id))
+}
+
+/// A draft error budget policy, written from the SLO's own numbers and the people who agreed it.
+pub async fn policy_draft(
+    State(ws): State<Arc<dyn Workspace>>,
+    Path((project_id, slo_id)): Path<(String, String)>,
+) -> Response {
+    blocking(StatusCode::OK, move || {
+        let (gate, id) = find(&ws, &project_id, &slo_id)?;
+        let record = get_slo(gate.engine(), &project_id, &id)
+            .map_err(failure)?
+            .ok_or_else(|| Box::new(ApiError::not_found(format!("no SLO `{slo_id}`"))))?;
+        Ok(json!({"draft": pipeline::slo_policy::draft(&record)}))
+    })
+    .await
+}
+
+/// Edit the error budget policy (audited). Nothing else about the SLO can be changed here.
+pub async fn update(
+    State(ws): State<Arc<dyn Workspace>>,
+    Path((project_id, slo_id)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    blocking(StatusCode::OK, move || {
+        let v: Value = serde_json::from_slice(&body).map_err(|e| bad("body", e.to_string()))?;
+        let obj = v
+            .as_object()
+            .ok_or_else(|| bad("body", "the body must be an object"))?;
+        if let Some(k) = obj
+            .keys()
+            .find(|k| !["actor", "error_budget_policy"].contains(&k.as_str()))
+        {
+            return Err(bad("body", format!("unknown field `{k}`")));
+        }
+        let actor = obj
+            .get("actor")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("actor", "is required"))?;
+        let policy = obj
+            .get("error_budget_policy")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("error_budget_policy", "is required and must be text"))?;
+        let (gate, id) = find(&ws, &project_id, &slo_id)?;
+        let redactor = ws
+            .models()
+            .map_or_else(Redactor::standard, |m| m.redactor());
+        edit_policy(
+            gate.engine(),
+            &project_id,
+            &id,
+            actor,
+            policy,
+            &redactor,
+            now(),
+        )
+        .map(|r| r.json())
+        .map_err(failure)
+    })
+    .await
+}
+
+/// A named person approves the policy as it now stands.
+pub async fn approve(
+    State(ws): State<Arc<dyn Workspace>>,
+    Path((project_id, slo_id)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    blocking(StatusCode::OK, move || {
+        let v: Value = serde_json::from_slice(&body).map_err(|e| bad("body", e.to_string()))?;
+        let obj = v
+            .as_object()
+            .ok_or_else(|| bad("body", "the body must be an object"))?;
+        if let Some(k) = obj.keys().find(|k| !["name", "role"].contains(&k.as_str())) {
+            return Err(bad("body", format!("unknown field `{k}`")));
+        }
+        let name = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("name", "is required"))?;
+        let role = obj
+            .get("role")
+            .and_then(Value::as_str)
+            .and_then(Role::parse)
+            .ok_or_else(|| bad("role", "must be sre, development or business"))?;
+        let (gate, id) = find(&ws, &project_id, &slo_id)?;
+        let redactor = ws
+            .models()
+            .map_or_else(Redactor::standard, |m| m.redactor());
+        approve_policy(
+            gate.engine(),
+            &project_id,
+            &id,
+            &Approver {
+                name: name.to_owned(),
+                role,
+            },
+            &redactor,
+            now(),
+        )
+        .map(|r| r.json())
+        .map_err(failure)
     })
     .await
 }
