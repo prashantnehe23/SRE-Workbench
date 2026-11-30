@@ -1,3 +1,4 @@
+import { Computed, ComputedNote, EvidenceChip, FactBadges, TrustState, factFrame } from "../trust/Trust";
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
 import type {
@@ -68,8 +69,10 @@ function Trail({
       {trail.state === "error" && <Problem error={trail.error} />}
       {trail.state === "ready" && (
         <>
-          <section aria-label="SLI">
-            <h4>SLI: {trail.value.sli.name}</h4>
+          <section aria-label="SLI" {...factFrame(trail.value.sli.body.envelope.status, trail.value.sli.id)}>
+            <h4>
+              SLI: {trail.value.sli.name} <FactBadges envelope={trail.value.sli.body.envelope} />
+            </h4>
             <p>{trail.value.sli.body.good.description}</p>
             <p className="muted">
               Counted: {trail.value.sli.body.valid.description}
@@ -81,33 +84,38 @@ function Trail({
               <p className="muted">No target is agreed for this SLI yet.</p>
             ) : (
               <>
-                <p>
+                <p {...factFrame(trail.value.slo.body.envelope.status, trail.value.slo.id)}>
                   {trail.value.slo.name}:{" "}
                   <strong>{percent(trail.value.slo.body.target)}</strong> over
-                  30 days, rolling.
+                  30 days, rolling. <TrustState status={trail.value.slo.body.envelope.status} />
                 </p>
+                {status && (
+                  <ComputedNote>by the workbench from the stored 1-minute event counts, not by a model.</ComputedNote>
+                )}
                 {status && (
                   <dl className="figures">
                     <div>
                       <dt>Compliance</dt>
-                      <dd>{percent(status.compliance)}</dd>
+                      <dd><Computed tag={false}>{percent(status.compliance)}</Computed></dd>
                     </div>
                     <div>
                       <dt>Budget left</dt>
                       <dd>
-                        {budgetLeftText(
-                          status.budget_remaining_ratio,
-                          status.budget_remaining_events,
-                        )}
+                        <Computed tag={false}>
+                          {budgetLeftText(
+                            status.budget_remaining_ratio,
+                            status.budget_remaining_events,
+                          )}
+                        </Computed>
                       </dd>
                     </div>
                     <div>
                       <dt>Burn rate, last hour</dt>
-                      <dd>{burnText(status.burn_rate)}</dd>
+                      <dd><Computed tag={false}>{burnText(status.burn_rate)}</Computed></dd>
                     </div>
                     <div>
                       <dt>Runs out</dt>
-                      <dd>{dateText(status.projected_exhaustion)}</dd>
+                      <dd><Computed tag={false}>{dateText(status.projected_exhaustion)}</Computed></dd>
                     </div>
                   </dl>
                 )}
@@ -127,8 +135,9 @@ function Trail({
             ) : (
               <ul>
                 {trail.value.failure_modes.map((f) => (
-                  <li key={f.id}>
-                    <strong>{f.name}</strong>: {f.body.effect}
+                  <li key={f.id} {...factFrame(f.body.envelope.status, f.id)}>
+                    <strong>{f.name}</strong>: {f.body.effect}{" "}
+                    <TrustState status={f.body.envelope.status} />
                   </li>
                 ))}
               </ul>
@@ -141,8 +150,9 @@ function Trail({
             ) : (
               <ul>
                 {trail.value.evidence.map((e) => (
-                  <li key={e.id}>
-                    <code>{e.name}</code>
+                  <li key={e.id} {...factFrame(e.body.envelope.status, e.id)}>
+                    <EvidenceChip source={e.body.envelope.source}>{e.name}</EvidenceChip>{" "}
+                    <TrustState status={e.body.envelope.status} />
                   </li>
                 ))}
               </ul>
@@ -176,6 +186,7 @@ export function SloStatusPanel({
   return (
     <section aria-label="SLO status">
       <h3>SLO status</h3>
+      <ComputedNote>by the workbench from the stored 1-minute event counts, not by a model.</ComputedNote>
       <table>
         <thead>
           <tr>
@@ -202,16 +213,18 @@ export function SloStatusPanel({
                 <td>
                   <StateChip state={s.state} />
                 </td>
-                <td>{percent(s.target)}</td>
-                <td>{percent(s.compliance)}</td>
+                <td><Computed tag={false}>{percent(s.target)}</Computed></td>
+                <td><Computed tag={false}>{percent(s.compliance)}</Computed></td>
                 <td>
-                  {budgetLeftText(
-                    s.budget_remaining_ratio,
-                    s.budget_remaining_events,
-                  )}
+                  <Computed tag={false}>
+                    {budgetLeftText(
+                      s.budget_remaining_ratio,
+                      s.budget_remaining_events,
+                    )}
+                  </Computed>
                 </td>
-                <td>{burnText(s.burn_rate)}</td>
-                <td>{dateText(s.projected_exhaustion)}</td>
+                <td><Computed tag={false}>{burnText(s.burn_rate)}</Computed></td>
+                <td><Computed tag={false}>{dateText(s.projected_exhaustion)}</Computed></td>
               </tr>
             );
           })}

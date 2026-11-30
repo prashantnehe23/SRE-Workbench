@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ApiError, Fmea, FmeaRow, StageStatus } from "../api/types";
-import { statusLabel } from "../components/model";
+import { Computed, FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { Approve } from "../stages/Approve";
 import { BAND_TEXT, componentName, type Direction, firstDirection, SOURCE_TEXT, type SortKey, sortRows } from "./model";
@@ -204,14 +204,12 @@ function Loaded({
             {rows.map((r) => {
               const env = r.failure_mode.body.envelope;
               return (
-                <tr key={r.failure_mode.id}>
+                <tr key={r.failure_mode.id} {...factFrame(env.status, r.failure_mode.id)}>
                   <td>{componentName(r.component_id)}</td>
                   <td>
                     {r.failure_mode.name}
                     <br />
-                    <span className="tag" data-status={env.status}>
-                      {statusLabel(env.status)}
-                    </span>
+                    <FactBadges envelope={env} />
                     {r.rationale && (
                       <details>
                         <summary>Why these scores</summary>
@@ -231,12 +229,16 @@ function Loaded({
                     <Score value={r.detection} source={r.score_sources.detection} />
                   </td>
                   <td>
-                    <strong>{r.rpn}</strong>
+                    <Computed>
+                      <strong>{r.rpn}</strong>
+                    </Computed>
                   </td>
                   <td title={r.priority.reason}>
-                    <span className="tag" data-band={r.priority.band}>
-                      {BAND_TEXT[r.priority.band]}
-                    </span>
+                    <Computed>
+                      <span className="tag" data-band={r.priority.band}>
+                        {BAND_TEXT[r.priority.band]}
+                      </span>
+                    </Computed>
                     <br />
                     <span className="muted">{r.priority.reason}</span>
                   </td>

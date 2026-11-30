@@ -87,9 +87,11 @@ describe("the component detail view", () => {
     expect(calls.textContent).toMatch(/→ service:payment \(grpc, sync\): timeout 1 s, no retries/);
     const rules = within(panel).getByRole("list", { name: "Rules" });
     expect(rules.textContent).toContain("On timeout the request is aborted and an error is returned to the user.");
-    expect(within(rules).getAllByText(/^source: model$/).length).toBe(2);
+    // S13.10: the source as an evidence chip, the trust state as the shared label.
+    expect(rules.querySelectorAll('.ev[data-source="llm"]').length).toBe(2);
     expect(within(rules).getByText("confidence 80%")).toBeTruthy();
-    expect(within(rules).getByText("cited code checked")).toBeTruthy();
+    const verified = rules.querySelector('.trust[data-trust="verified"]');
+    expect(verified?.querySelector(".trust-step.on")?.textContent).toBe("Verified");
   });
 
   it("opens the cited file and lines from the evidence link, reading them from the API", async () => {
@@ -117,8 +119,8 @@ describe("the component detail view", () => {
     api();
     const panel = await openComponent();
     const item = within(panel).getByText("Payment falls back to cash.").closest("li") as HTMLElement;
-    expect(item.getAttribute("data-status")).toBe("proposed");
-    expect(within(item).getByText("unverified")).toBeTruthy();
+    expect(item.getAttribute("data-trust")).toBe("proposed");
+    expect(item.querySelector('.trust[data-trust="proposed"] .trust-step.on')?.textContent).toBe("Proposed");
     expect(within(item).getByText(/Not verified: nothing has confirmed/)).toBeTruthy();
     expect(within(item).getByText("no evidence recorded")).toBeTruthy();
   });

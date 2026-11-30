@@ -1,3 +1,4 @@
+import { Computed, TrustState, factFrame } from "../trust/Trust";
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
 import type {
@@ -43,7 +44,9 @@ function Card({
   return (
     <article aria-label={optionTitle(o.name)} className="slo-option">
       <h3>{optionTitle(o.name)}</h3>
-      <p className="slo-target">{percentText(o.target)}</p>
+      <p className="slo-target">
+        <Computed>{percentText(o.target)}</Computed>
+      </p>
       <p>
         Budget: {o.budget_events ?? "no"} bad events at the baseline's volume,
         or {minutesText(o.budget_minutes)} minutes of full outage in 30 days.
@@ -431,8 +434,10 @@ function PolicySection({
 /** The agreement as it stands: the target, the window, who agreed it and what backs it (R8). */
 function Agreed({ v }: { v: SloView }) {
   return (
-    <section aria-label="Agreed SLO">
-      <h3>Agreed SLO</h3>
+    <section aria-label="Agreed SLO" {...factFrame(v.slo.envelope.status, v.slo.id)}>
+      <h3>
+        Agreed SLO <TrustState status={v.slo.envelope.status} />
+      </h3>
       <p className="slo-target">{percentText(v.slo.target)}</p>
       <p>
         Over a window of {v.window_days} days, rolling. Recorded on{" "}

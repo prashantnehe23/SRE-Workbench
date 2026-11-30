@@ -106,7 +106,7 @@ describe("service view screen", () => {
     expect(within(steps).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Review cart", "Pay"]);
     const table = screen.getByRole("table", { name: "Criticality ranking" });
     const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows.map((r) => within(r).getAllByRole("cell")[0]?.textContent)).toEqual(["payment", "ads"]);
+    expect(rows.map((r) => within(r).getAllByRole("cell")[0]?.firstChild?.textContent)).toEqual(["payment", "ads"]);
     expect(within(rows[0]!).getByText("1.00")).toBeTruthy();
     expect(within(rows[1]!).getByText("0.35")).toBeTruthy();
     expect(screen.getByText(/Left out by configuration: flagd/)).toBeTruthy();

@@ -1,3 +1,4 @@
+import { FactBadges, factFrame } from "../trust/Trust";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { ok, useLoad } from "../load";
@@ -126,7 +127,7 @@ function Loaded({ topology }: { topology: Topology }) {
       <h3>Services</h3>
       <ul aria-label="Services" className="fact-list">
         {model.services.map((s) => (
-          <li key={s.id}>
+          <li key={s.id} {...factFrame(s.envelope.status, s.id)}>
             <button
               type="button"
               aria-pressed={sameSelection(selected, { type: "node", id: s.id })}
@@ -134,14 +135,14 @@ function Loaded({ topology }: { topology: Topology }) {
             >
               {s.name}
             </button>
-            <span className="muted"> {s.envelope.source}</span>
+            <FactBadges envelope={s.envelope} />
           </li>
         ))}
       </ul>
       <h3>Calls</h3>
       <ul aria-label="Calls" className="fact-list">
         {model.calls.map((c) => (
-          <li key={c.id} data-conflicted={c.conflicted} data-declared-only={c.declaredOnly}>
+          <li key={c.id} data-conflicted={c.conflicted} data-declared-only={c.declaredOnly} {...factFrame(c.envelope.status, c.id)}>
             <button
               type="button"
               aria-pressed={sameSelection(selected, { type: "edge", id: c.id })}
@@ -157,6 +158,7 @@ function Loaded({ topology }: { topology: Topology }) {
             {c.mode === "async" && <span className="tag">async</span>}
             {c.conflicted && <span className="tag tag-conflict">conflict</span>}
             {c.declaredOnly && <span className="tag">declared only</span>}
+            <FactBadges envelope={c.envelope} />
           </li>
         ))}
       </ul>

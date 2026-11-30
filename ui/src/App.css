@@ -18,10 +18,82 @@
   --done: #0f7b4b;
   --done-bg: #e4f5ec;
   --done-fg: #0b5c38;
+  /* S13.10 trust language: model suggestions (proposed) and evidence sources. */
+  --ai: #5845c4;
+  --ai-soft: #ece8fb;
+  --ev-trace: #0d6c79;
+  --ev-code: #5845c4;
+  --ev-manifest: #857518;
+  --ev-doc: #77878f;
+  --ev-human: #287548;
+  --ev-llm: #a3369a;
   color-scheme: light;
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.5;
+}
+/* Dark theme: the same tokens, redefined. Chosen by the system unless the page asks for light. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1519;
+    --surface: #152027;
+    --fg: #e2eaee;
+    --text-2: #c3cfd5;
+    --muted: #a5b3bb;
+    --line: #283741;
+    --line-strong: #3a4c57;
+    --accent: #6aa1ff;
+    --accent-hover: #a9c7ff;
+    --accent-soft: #172a4a;
+    --warn-bg: #382816;
+    --warn-fg: #efa055;
+    --warn-line: #6b4a22;
+    --bad-bg: #3b1d1b;
+    --bad-fg: #f0736b;
+    --trouble: #f0736b;
+    --done: #5dc388;
+    --done-bg: #16301f;
+    --done-fg: #5dc388;
+    --ai: #a796f3;
+    --ai-soft: #251f48;
+    --ev-trace: #4db6c2;
+    --ev-code: #a796f3;
+    --ev-manifest: #d8c55b;
+    --ev-doc: #71828c;
+    --ev-human: #5dc388;
+    --ev-llm: #e68bdc;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1519;
+  --surface: #152027;
+  --fg: #e2eaee;
+  --text-2: #c3cfd5;
+  --muted: #a5b3bb;
+  --line: #283741;
+  --line-strong: #3a4c57;
+  --accent: #6aa1ff;
+  --accent-hover: #a9c7ff;
+  --accent-soft: #172a4a;
+  --warn-bg: #382816;
+  --warn-fg: #efa055;
+  --warn-line: #6b4a22;
+  --bad-bg: #3b1d1b;
+  --bad-fg: #f0736b;
+  --trouble: #f0736b;
+  --done: #5dc388;
+  --done-bg: #16301f;
+  --done-fg: #5dc388;
+  --ai: #a796f3;
+  --ai-soft: #251f48;
+  --ev-trace: #4db6c2;
+  --ev-code: #a796f3;
+  --ev-manifest: #d8c55b;
+  --ev-doc: #71828c;
+  --ev-human: #5dc388;
+  --ev-llm: #e68bdc;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); }
@@ -174,3 +246,29 @@ main li { margin: 0.35rem 0; }
 .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; margin: 0; }
 .figures dt { color: var(--muted); font-size: 0.85rem; }
 .figures dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* S13.10 trust language. A proposed fact is a suggestion: dashed outline in the model colour and a
+   tint, in both themes. Verified and approved facts look like findings. Computed values never take
+   the model's styling. */
+.fact { border-radius: 8px; }
+.fact[data-trust="proposed"] { outline: 1px dashed var(--ai); outline-offset: 2px; background: var(--ai-soft); }
+tr.fact[data-trust="proposed"] > td { background: var(--ai-soft); border-top: 1px dashed var(--ai); border-bottom: 1px dashed var(--ai); }
+.fact[data-trust="rejected"] { opacity: 0.7; text-decoration: line-through; text-decoration-color: var(--muted); }
+.trust { display: inline-flex; margin-left: 0.4rem; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; font-size: 0.72rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; vertical-align: middle; }
+.trust-step { padding: 0.05rem 0.45rem; color: var(--muted); }
+.trust-step.on { background: var(--fg); color: var(--surface); }
+.trust[data-trust="proposed"] { border-color: var(--ai); }
+.trust[data-trust="proposed"] .trust-step.on { background: var(--ai); color: var(--surface); }
+.trust[data-trust="rejected"] .trust-step.on { background: var(--bad-fg); color: var(--surface); }
+.ev-list { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; margin-left: 0.4rem; vertical-align: middle; }
+.ev { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0 0.4rem; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg); color: var(--text-2); font-size: 0.78rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ev::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--muted); }
+.ev[data-source="trace"]::before { background: var(--ev-trace); }
+.ev[data-source="code"]::before { background: var(--ev-code); }
+.ev[data-source="manifest"]::before { background: var(--ev-manifest); }
+.ev[data-source="doc"]::before { background: var(--ev-doc); }
+.ev[data-source="human"]::before { background: var(--ev-human); }
+.ev[data-source="llm"]::before { background: var(--ev-llm); }
+.computed { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0 0.35rem; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); outline: none; font-style: normal; }
+.computed-tag { font-size: 0.68rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.computed-note { margin: 0.25rem 0; color: var(--muted); font-size: 0.85rem; }

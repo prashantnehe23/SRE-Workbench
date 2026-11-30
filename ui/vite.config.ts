@@ -6,5 +6,6 @@ export default defineConfig({
   // The tests read the API contract (`api/openapi.yaml`), which lives next to `ui/`, not inside
   // it. Without this, Vite sometimes refuses the file ("Denied ID ... ?raw") on a first run.
   server: { fs: { allow: [".."] } },
-  test: { environment: "jsdom", globals: true },
+  // The S13.10 styling tests read App.css as text; Vitest blanks CSS unless it is included.
+  test: { environment: "jsdom", globals: true, css: { include: [/App\.css/] } },
 });

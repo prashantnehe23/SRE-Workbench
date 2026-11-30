@@ -2,15 +2,8 @@ import { useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ComponentDetail, ComponentList, EvidenceDetail, RuleKind, RuleNode } from "../api/types";
 import { asApiError, ok, useLoad } from "../load";
-import {
-  percent,
-  retriesText,
-  RULE_KIND_LABELS,
-  RULE_KINDS,
-  SOURCE_LABELS,
-  statusLabel,
-  timeoutText,
-} from "./model";
+import { FactBadges, factFrame } from "../trust/Trust";
+import { retriesText, RULE_KIND_LABELS, RULE_KINDS, timeoutText } from "./model";
 
 type Evidence = ComponentDetail["evidence"][number];
 
@@ -53,18 +46,6 @@ function EvidenceLink({ api, projectId, evidence }: { api: ApiClient; projectId:
         </pre>
       )}
     </span>
-  );
-}
-
-function Badges({ envelope }: { envelope: RuleNode["body"]["envelope"] }) {
-  return (
-    <>
-      <span className="tag">source: {SOURCE_LABELS[envelope.source]}</span>
-      <span className="tag">confidence {percent(envelope.confidence)}</span>
-      <span className="tag" data-status={envelope.status}>
-        {statusLabel(envelope.status)}
-      </span>
-    </>
   );
 }
 
@@ -124,12 +105,12 @@ function Rule({ api, projectId, rule, evidence, canEdit, onChanged }: RuleProps)
 
   const kindLabel = (RULE_KIND_LABELS as Record<string, string>)[rule.body.kind] ?? rule.body.kind;
   return (
-    <li className="rule" data-status={rule.body.envelope.status}>
+    <li {...factFrame(rule.body.envelope.status, rule.id)} className="fact rule">
       <p className="rule-statement">
         <strong>{kindLabel}.</strong> {rule.body.statement}
       </p>
       <p>
-        <Badges envelope={rule.body.envelope} /> <EvidenceLink api={api} projectId={projectId} evidence={evidence} />
+        <FactBadges envelope={rule.body.envelope} /> <EvidenceLink api={api} projectId={projectId} evidence={evidence} />
       </p>
       {rule.body.envelope.status === "proposed" && (
         <p className="notice">
@@ -229,10 +210,12 @@ function Detail({ api, projectId, componentId, canEdit }: { api: ApiClient; proj
   const c = d.component;
   return (
     <section aria-label={`Component ${c.name}`} className="fact-panel">
-      <h3>{c.name}</h3>
-      <p className="muted">
-        {c.body.service_id} · <Badges envelope={c.body.envelope} />
-      </p>
+      <div {...factFrame(c.body.envelope.status, c.id)}>
+        <h3>{c.name}</h3>
+        <p className="muted">
+          {c.body.service_id} · <FactBadges envelope={c.body.envelope} />
+        </p>
+      </div>
       {!canEdit && (
         <p className="notice">Rules can be changed only while the Code stage is awaiting approval.</p>
       )}
@@ -242,9 +225,9 @@ function Detail({ api, projectId, componentId, canEdit }: { api: ApiClient; proj
       ) : (
         <ul aria-label="Calls">
           {d.calls.map((call) => (
-            <li key={call.id}>
+            <li key={call.id} {...factFrame(call.body.envelope.status, call.id)}>
               → {call.to} ({call.body.protocol}, {call.body.mode}): timeout {timeoutText(call.body.timeout_ms)}, {retriesText(call.body.retries)}{" "}
-              <Badges envelope={call.body.envelope} />{" "}
+              <FactBadges envelope={call.body.envelope} />{" "}
               <EvidenceLink api={api} projectId={projectId} evidence={evidenceFor(d, call.body.envelope.evidence_ref)} />
             </li>
           ))}
@@ -304,11 +287,12 @@ export function ComponentsView({
         <div className="topology-body">
           <ul aria-label="Component list" className="fact-list">
             {loaded.value.components.map((c) => (
-              <li key={c.id}>
+              <li key={c.id} {...factFrame(c.body.envelope.status, c.id)}>
                 <button type="button" aria-pressed={selected === c.id} onClick={() => onSelect(selected === c.id ? null : c.id)}>
                   {c.name}
                 </button>
                 <span className="muted"> {c.body.service_id}</span>
+                <FactBadges envelope={c.body.envelope} />
               </li>
             ))}
           </ul>

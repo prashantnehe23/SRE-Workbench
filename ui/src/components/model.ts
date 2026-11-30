@@ -1,37 +1,6 @@
 // What the component detail drawer says about a fact. Plain functions over the generated API types;
 // there is no SLO arithmetic here (R13), only wording.
-import type { components } from "../api/schema";
 import type { RuleKind } from "../api/types";
-
-type Envelope = components["schemas"]["FactEnvelope"];
-
-export const SOURCE_LABELS: Record<Envelope["source"], string> = {
-  trace: "traces",
-  code: "code",
-  manifest: "manifest",
-  doc: "documents",
-  llm: "model",
-  human: "a person",
-};
-
-/** How far a fact can be trusted, in words. A rule that only a model proposed and no check has
- *  confirmed says so; it is shown, never hidden. */
-export function statusLabel(status: Envelope["status"]): string {
-  switch (status) {
-    case "verified":
-      return "cited code checked";
-    case "approved":
-      return "approved";
-    case "proposed":
-      return "unverified";
-    case "rejected":
-      return "rejected";
-  }
-}
-
-export function percent(confidence: number): string {
-  return `${Math.round(confidence * 100)}%`;
-}
 
 export function timeoutText(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "no timeout found";

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { JourneyDescription, JourneyKind, JourneyStep, JourneyView as View } from "../api/types";
-import { SOURCE_LABELS, percent, statusLabel } from "../components/model";
+import { FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import type { ApiError } from "../api/types";
 
@@ -142,15 +142,11 @@ function Step({
   };
   const env = step.envelope;
   return (
-    <li>
+    <li {...factFrame(env.status, step.id)}>
       <strong>
         {step.position}. {step.name}
       </strong>
-      <span className="tag">source: {SOURCE_LABELS[env.source]}</span>
-      <span className="tag">confidence {percent(env.confidence)}</span>
-      <span className="tag" data-status={env.status}>
-        {statusLabel(env.status)}
-      </span>
+      <FactBadges envelope={env} />
       <p>{step.description}</p>
       {canEdit && !editing && (
         <button type="button" onClick={() => setEditing(true)}>
@@ -243,6 +239,10 @@ export function JourneyView({
           />
           {loaded.value ? (
             <>
+              <p {...factFrame(loaded.value.journey.envelope.status, loaded.value.journey.id)}>
+                Journey <strong>{loaded.value.journey.name}</strong>
+                <FactBadges envelope={loaded.value.journey.envelope} />
+              </p>
               <h3>Steps</h3>
               <p className="muted">
                 The model proposed these from your description. A step you edit becomes yours; the journey is agreed when

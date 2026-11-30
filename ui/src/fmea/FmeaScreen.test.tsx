@@ -78,7 +78,7 @@ const names = () =>
   within(screen.getByRole("table", { name: "Failure modes" }))
     .getAllByRole("row")
     .slice(1)
-    .map((r) => within(r).getAllByRole("cell")[1]?.textContent?.split("Verified")[0]?.split("cited")[0]?.trim().split(/\s/)[0]);
+    .map((r) => within(r).getAllByRole("cell")[1]?.firstChild?.textContent?.trim());
 
 beforeEach(() => window.history.replaceState({}, "", "/projects/p1/stages/fmea"));
 afterEach(cleanup);

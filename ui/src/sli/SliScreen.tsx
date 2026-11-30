@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ApiError, SliList, SliView, StageStatus } from "../api/types";
-import { percent, SOURCE_LABELS, statusLabel } from "../components/model";
+import { FactBadges, factFrame } from "../trust/Trust";
 import { asApiError, ok, useLoad } from "../load";
 import { drawGraph } from "../topology/graph";
 import { Approve } from "../stages/Approve";
@@ -282,16 +282,12 @@ function Card({
 }) {
   const env = v.sli.envelope;
   return (
-    <article aria-label={v.sli.name} className="sli-card">
+    <article aria-label={v.sli.name} {...factFrame(env.status, v.sli.id)} className="fact sli-card">
       <h3>{v.sli.name}</h3>
       <p>
         <span className="tag">{SCOPE_TEXT[v.sli.scope]}</span>
         <span className="tag">{v.sli.tenet}</span>
-        <span className="tag">source: {SOURCE_LABELS[env.source]}</span>
-        <span className="tag">confidence {percent(env.confidence)}</span>
-        <span className="tag" data-status={env.status}>
-          {statusLabel(env.status)}
-        </span>
+        <FactBadges envelope={env} />
       </p>
       <p>{definition(v)}</p>
       <p className="muted">Counted: {events(v)}.</p>

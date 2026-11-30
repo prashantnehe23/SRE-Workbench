@@ -56,7 +56,7 @@ describe("journey screen", () => {
     render(<App />);
     const steps = await screen.findByRole("list", { name: "Steps" });
     expect(within(steps).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(steps).getAllByText("source: model")).toHaveLength(2);
+    expect(steps.querySelectorAll('.ev[data-source="llm"]')).toHaveLength(2);
     expect(within(steps).getByText("1. Review cart")).toBeTruthy();
   });
 
@@ -109,7 +109,8 @@ describe("journey screen", () => {
     await waitFor(() => expect(mock.calls).toContain("PATCH /api/projects/p1/journey/steps/2"));
     expect(mock.bodies.find((b) => b.call.startsWith("PATCH"))?.body).toMatchObject({ name: "Pay by card", actor: "Alex" });
     expect(await screen.findByText("2. Pay by card")).toBeTruthy();
-    expect(screen.getByText("source: a person")).toBeTruthy();
+    const edited = (await screen.findByText("2. Pay by card")).closest("li") as HTMLElement;
+    expect(edited.querySelector('.ev[data-source="human"]')).not.toBeNull();
   });
 
   it("offers no editing once the stage is approved", async () => {

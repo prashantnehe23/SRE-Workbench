@@ -196,7 +196,7 @@ describe("SLI review screen", () => {
     expect(
       within(latency).getByText("boundary: where the user meets the system"),
     ).toBeTruthy();
-    expect(within(latency).getByText("source: model")).toBeTruthy();
+    expect(latency.querySelector('.ev[data-source="llm"]')).not.toBeNull();
     expect(
       within(latency).getByText(
         /Can be computed from spans already in the store: “oteldemo\.PaymentService\/Charge”/,
