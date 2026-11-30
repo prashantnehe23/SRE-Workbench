@@ -100,6 +100,10 @@ describe("styling (both themes)", () => {
     // A proposed table row tints its cells, but not a cell that holds a computed value.
     expect(css).toMatch(/tr\.fact\[data-trust="proposed"\] > td:not\(\.computed-cell\)/);
     expect(css).not.toMatch(/tr\.fact\[data-trust="proposed"\] > td \{/);
+    // The general frame (outline and tint) is for non-table facts only, so a proposed row's tint
+    // cannot show through the computed cells; rows are styled per cell, above.
+    expect(rulesFor(css, '.fact[data-trust="proposed"]:not(tr)')).toMatch(/dashed var\(--ai\)/);
+    expect(css).not.toMatch(/(^|\})\s*\.fact\[data-trust="proposed"\]\s*\{/);
   });
 });
 
@@ -123,7 +127,7 @@ describe("one language everywhere", () => {
 
   it("every screen that shows a fact's envelope uses the shared trust component", () => {
     for (const [path, text] of screens) {
-      // These two read a status only to offer approved SLIs in a selector; they show no fact's state.
+      // It reads a status only to offer approved SLIs in a selector; it shows no fact's state.
       const selectorsOnly = ["../baseline/BaselineScreen.tsx"];
       if (/envelope\.status/.test(text) && !selectorsOnly.includes(path)) {
         expect(text, path).toMatch(/TrustState|FactBadges/);

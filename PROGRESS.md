@@ -80,6 +80,6 @@ One row per story. Status values: todo, in progress, review, done, blocked. Upda
 | S13.7 | Failure-mode risk matrix and detail | Must | UX redesign | todo | Starts after S12.1. |
 | S13.8 | Failure mode to SLI traceability | Must | UX redesign | todo | Starts after S12.1. |
 | S13.9 | SLO option explorer | Must | UX redesign | todo | Starts after S12.1. |
-| S13.10 | Trust and evidence visual language | Must | UX redesign | in progress | |
+| S13.10 | Trust and evidence visual language | Must | UX redesign | done | Reviewed: pass after fixes. `ui/src/trust/Trust.tsx` (TrustState, EvidenceChip(s), FactBadges, factFrame, Computed, ComputedNote), used for every fact on every screen; `trust/coverage.test.tsx` renders 18 fact types × 4 states on the real screens and checks the trust label and the evidence chip. DECISIONS: tables carry one "computed" note, not a tag per cell; a proposed table row tints its cells except computed cells; FMEA evidence strings stay text (their source is not in the data). LIMITS: styling is checked as CSS text (jsdom computes no styles), plus screenshots by eye in both themes; the dark token set is here but the theme switch and hex lint are S13.1; Cytoscape graph nodes and the SLI selectors on Baseline and SLO show no trust state (S13.4). |
 | S13.11 | Context copilot | Should | UX redesign | todo | Starts after S12.1 and S11.6. |
 | S13.12 | Failure modes and SLIs for every service on the journey | Must | UX redesign | todo | Starts after S12.1. Design note and ADR 0004 agreed first; before S13.7. |
