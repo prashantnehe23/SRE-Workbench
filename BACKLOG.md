@@ -32,7 +32,7 @@ Stories cite these by number. They apply everywhere whether cited or not.
 | R3 | **Deterministic first.** If a parser, graph query or arithmetic can produce the result, the LLM is not used for it. |
 | R4 | **Approval gates.** A stage's output feeds the next stage only after a named person approves it. Downstream stages read only `verified` or `approved` facts. |
 | R5 | **Source precedence.** trace > code > manifest > doc > llm. On disagreement the higher source wins, the lower fact is kept and marked, and a conflict record is written. |
-| R6 | **SLI form.** An SLI is good events ÷ valid events, stored as counts in 1-minute buckets. Percentiles are for display and threshold selection only. |
+| R6 | **SLI form.** An SLI is good events ÷ valid events, stored as counts in 1-minute buckets. Percentiles are for display and threshold selection only. A latency objective may be *stated* as a percentile against a time (`p99 ≤ 300 ms` is the same claim as "99% of requests within 300 ms"), and a throughput SLI may count seconds with traffic (a second is good when it serves at least the minimum rate), but both stay good ÷ valid in 1-minute buckets. |
 | R7 | **SLO window.** 30-day rolling. Error budget = 1 − target. |
 | R8 | **Synthetic is labelled.** Any number from simulation carries `origin = synthetic` and is shown with that label everywhere, including exports. |
 | R9 | **Boundary first.** Each journey gets 1 or 2 SLIs at the user-facing boundary before any component SLI; at most 3 component SLIs per journey by default. |

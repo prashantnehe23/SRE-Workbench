@@ -312,3 +312,38 @@ button.link { min-height: 0; padding: 0; border: 0; background: none; color: var
 .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chip { border: 1px solid var(--line-strong); border-radius: 14px; padding: 0.2rem 0.6rem; font-size: 0.82rem; color: var(--text-2); }
 .copilot label { display: flex; flex-direction: column; gap: 0.3rem; }
+
+/* FMEA screen, as in the redesign: summary tiles, a list with the risk matrix, a detail panel. */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; margin-block: 0.9rem; }
+.panel-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.6rem; }
+.panel-h h3 { margin: 0; }
+.page-head h2 { margin: 0.1rem 0 0.2rem; }
+.tile .big[data-level="crit"] { color: var(--bad-fg); }
+.tile .big[data-level="high"] { color: var(--warn-fg); }
+.fm-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 1000px) { .fm-split { grid-template-columns: minmax(0, 1fr); } }
+.fm-rows { list-style: none; margin: 0.8rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.fm-row { width: 100%; display: flex; align-items: center; gap: 0.7rem; text-align: left; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
+.fm-row[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.fm-row .grow { display: flex; flex-direction: column; min-width: 0; }
+.fm-name { font-weight: 600; overflow-wrap: anywhere; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.78rem; }
+.grow { flex: 1 1 auto; }
+.sev { width: 6px; align-self: stretch; border-radius: 3px; background: var(--line-strong); }
+.sev[data-band="critical"] { background: var(--bad-fg); }
+.sev[data-band="high"] { background: var(--warn-fg); }
+.tag[data-band="critical"] { background: var(--bad-bg); color: var(--bad-fg); }
+.tag[data-band="high"] { background: var(--warn-bg); color: var(--warn-fg); }
+.fm-table summary { cursor: pointer; font-weight: 600; }
+.run-panel .run-head { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+.step-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line-strong); flex: none; }
+.step-dot[data-state="ok"] { background: var(--done); }
+.step-dot[data-state="bad"] { background: var(--trouble); }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
+.indeterminate { height: 4px; border-radius: 2px; margin-top: 0.8rem; background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat, var(--line); animation: slide 1.4s ease-in-out infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { .spinner, .indeterminate { animation: none; } }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.btn.primary:disabled { opacity: 0.6; }
+.slo-objective { font-size: 1.05rem; margin: 0.2rem 0; }

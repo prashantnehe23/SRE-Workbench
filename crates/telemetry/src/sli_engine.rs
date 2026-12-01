@@ -19,7 +19,7 @@ use std::fmt;
 use hdrhistogram::Histogram;
 use rusqlite::{Connection, params};
 use serde_json::Value;
-use sre_core::{Comparison, Condition, ConditionValue, EventSource, Id, Scalar, Sli};
+use sre_core::{Comparison, Condition, ConditionValue, EventSource, Id, Scalar, Sli, Tenet};
 
 const NANOS_PER_SEC: i64 = 1_000_000_000;
 const BUCKET_SECS: i64 = 60;
@@ -206,6 +206,15 @@ fn bucket_start(end_unix_nano: i64) -> i64 {
         * BUCKET_SECS
 }
 
+/// A throughput SLI whose threshold is a rate (`20 requests/s`) counts seconds, not requests: a
+/// second with traffic is a valid event, and it is good when at least that many requests were
+/// served in it. Seconds with no traffic are not valid events, so a quiet period burns no budget.
+/// Still good over valid, still counted in 1-minute buckets (R6). `None` for every other SLI.
+pub fn per_second_minimum(sli: &Sli) -> Option<f64> {
+    let t = sli.threshold.as_ref()?;
+    (sli.tenet == Tenet::Throughput && t.is_rate()).then_some(t.value)
+}
+
 /// Count the SLI's good and valid events per minute.
 pub fn compute(
     sli: &Sli,
@@ -218,6 +227,9 @@ pub fn compute(
     let mut histogram = Histogram::<u64>::new_with_bounds(1, MAX_MICROS, 3)
         .map_err(|e| EngineError::Histogram(e.to_string()))?;
     let mut seen: HashSet<String> = HashSet::new();
+    let per_second = per_second_minimum(sli);
+    // Per second with traffic: how many requests were served (met the good conditions).
+    let mut seconds: BTreeMap<i64, u64> = BTreeMap::new();
     for e in events {
         if e.service != sli.valid.service || e.name != sli.valid.name {
             continue;
@@ -228,14 +240,34 @@ pub fn compute(
         if !seen.insert(e.id.clone()) {
             continue; // a duplicate: the first copy counted
         }
-        let b = buckets.entry(bucket_start(e.end_unix_nano)).or_default();
-        b.valid += 1;
-        if sli.good.conditions.iter().all(|c| holds(c, &e)) {
-            b.good += 1;
+        if per_second.is_some() {
+            let served = seconds
+                .entry(e.end_unix_nano.div_euclid(NANOS_PER_SEC))
+                .or_default();
+            if sli.good.conditions.iter().all(|c| holds(c, &e)) {
+                *served += 1;
+            }
+        } else {
+            let b = buckets.entry(bucket_start(e.end_unix_nano)).or_default();
+            b.valid += 1;
+            if sli.good.conditions.iter().all(|c| holds(c, &e)) {
+                b.good += 1;
+            }
         }
         if e.duration_ms.is_finite() && e.duration_ms >= 0.0 {
             let micros = ((e.duration_ms * 1000.0).round() as u64).clamp(1, MAX_MICROS);
             let _ = histogram.record(micros);
+        }
+    }
+    if let Some(minimum) = per_second {
+        for (second, served) in seconds {
+            let b = buckets
+                .entry(second.div_euclid(BUCKET_SECS) * BUCKET_SECS)
+                .or_default();
+            b.valid += 1;
+            if served as f64 >= minimum {
+                b.good += 1;
+            }
         }
     }
     Ok(Computation { buckets, histogram })

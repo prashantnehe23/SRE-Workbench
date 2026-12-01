@@ -276,6 +276,19 @@ pub struct Threshold {
     pub unit: String,
 }
 
+impl Threshold {
+    /// A rate per second (`20 requests/s`): on a throughput SLI it makes each second with traffic
+    /// one valid event, good when it served at least `value` requests.
+    pub fn is_rate(&self) -> bool {
+        self.value.is_finite()
+            && self.value > 0.0
+            && matches!(
+                self.unit.trim().to_ascii_lowercase().as_str(),
+                "requests/s" | "req/s" | "rps" | "requests per second" | "requests/second"
+            )
+    }
+}
+
 /// Whether an SLI measures at the user-facing boundary or at one component (R9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

@@ -11,9 +11,11 @@ import type {
 } from "../api/types";
 import { asApiError, ok, useLoad } from "../load";
 import {
+  type ObjectiveSli,
   ROLES,
   dateText,
   minutesText,
+  objectiveText,
   optionTitle,
   percentText,
   roleLabel,
@@ -29,11 +31,26 @@ function Problem({ error }: { error: ApiError }) {
   );
 }
 
+function Objective({ sli, target }: { sli: ObjectiveSli | undefined; target: number }) {
+  const text = objectiveText(sli, target);
+  if (!text) return null;
+  return (
+    <>
+      <p className="slo-objective">
+        <strong>{text.headline}</strong>
+      </p>
+      <p className="muted">{text.detail}</p>
+    </>
+  );
+}
+
 function Card({
   o,
+  sli,
   choice,
 }: {
   o: SloOption;
+  sli?: ObjectiveSli;
   /** Present while there is still a target to choose. */
   choice?: { selected: boolean; onSelect: () => void };
 }) {
@@ -48,6 +65,7 @@ function Card({
       <p className="slo-target">
         <Computed>{percentText(o.target)}</Computed>
       </p>
+      <Objective sli={sli} target={o.target} />
       <ComputedNote>by the workbench from the baseline, not by a model.</ComputedNote>
       <p>
         Budget: <Computed tag={false}>{o.budget_events ?? "no"}</Computed> bad events at the baseline's volume,
@@ -442,13 +460,14 @@ function PolicySection({
 }
 
 /** The agreement as it stands: the target, the window, who agreed it and what backs it (R8). */
-function Agreed({ v }: { v: SloView }) {
+function Agreed({ v, sli }: { v: SloView; sli?: ObjectiveSli }) {
   return (
     <section aria-label="Agreed SLO" {...factFrame(v.slo.envelope.status, v.slo.id)}>
       <h3>
         Agreed SLO <FactBadges envelope={v.slo.envelope} />
       </h3>
       <p className="slo-target">{percentText(v.slo.target)}</p>
+      <Objective sli={sli} target={v.slo.target} />
       <p>
         Over a window of {v.window_days} days, rolling. Recorded on{" "}
         {dateText(v.created_at)}.
@@ -496,11 +515,13 @@ function Options({
   sliId,
   value,
   agreement,
+  sli,
   onAgreed,
 }: {
   api: ApiClient;
   projectId: string;
   sliId: string;
+  sli?: ObjectiveSli;
   value: SloOptions;
   agreement: SloView | null;
   onAgreed: () => void;
@@ -524,6 +545,7 @@ function Options({
           <Card
             key={o.name}
             o={o}
+            sli={sli}
             choice={
               agreement
                 ? undefined
@@ -593,6 +615,7 @@ export function SloOptionsScreen({
         }),
       ),
   );
+  const chosenSli = approved.find((s) => s.sli.id === chosen)?.sli;
   const [version, setVersion] = useState(0);
   const slos = useLoad<SloList>(`slos:${projectId}:${version}`, () =>
     ok(
@@ -635,7 +658,7 @@ export function SloOptionsScreen({
       )}
       {chosen && agreement && (
         <>
-          <Agreed v={agreement} />
+          <Agreed v={agreement} sli={chosenSli} />
           <PolicySection
             api={api}
             projectId={projectId}
@@ -666,6 +689,7 @@ export function SloOptionsScreen({
           sliId={chosen}
           value={options.value}
           agreement={agreement}
+          sli={chosenSli}
           onAgreed={() => setVersion((n) => n + 1)}
         />
       )}

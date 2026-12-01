@@ -1,6 +1,7 @@
 // The Cytoscape.js drawing of the service graph. Kept apart from the React view so the view can be
 // tested without a canvas.
 import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
+import { THEME_EVENT } from "../shell/theme";
 import type { Selection } from "./model";
 
 export interface GraphHandle {
@@ -150,6 +151,7 @@ export function drawGraph(
   const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   const restyle = () => cy.style(stylesheet(currentTheme(container), large));
   media?.addEventListener("change", restyle);
+  window.addEventListener(THEME_EVENT, restyle);
   performance.mark("topology-draw-end");
   performance.measure("topology-draw", "topology-draw-start", "topology-draw-end");
   // Tapping the empty canvas clears the selection.
@@ -162,6 +164,7 @@ export function drawGraph(
     cy,
     destroy: () => {
       media?.removeEventListener("change", restyle);
+      window.removeEventListener(THEME_EVENT, restyle);
       cy.destroy();
     },
     select: (selection) => {

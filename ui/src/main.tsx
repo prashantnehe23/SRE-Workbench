@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./tokens.css";
 import "./App.css";
+import { applyTheme, savedTheme } from "./shell/theme";
+
+applyTheme(savedTheme());
 
 const root = document.getElementById("root");
 if (!root) {

@@ -1,10 +1,11 @@
 // S13.1: the top bar, as in the redesign: the workbench, the project and the journey in focus, the
 // decisions waiting for a person, and the synthetic-data indicator (R8).
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Project, StageState } from "../api/types";
 import { type Load, asApiError, ok, useLoad } from "../load";
 import { type Route, routePath } from "../router";
+import { type ThemeChoice, applyTheme, isDark, savedTheme } from "./theme";
 
 /** Always rendered (R8). `undefined` means the UI does not know, which it must not present as
  *  "no synthetic data". */
@@ -50,6 +51,27 @@ function JourneyName({ api, projectId }: { api: ApiClient; projectId: string }) 
   if (journey.state === "ready") return journey.value ? <b>{journey.value}</b> : <span className="faint">No journey yet</span>;
   if (journey.state === "error") return <span className="faint">Journey unavailable</span>;
   return <span className="faint">…</span>;
+}
+
+/** Light/dark switch. The first press leaves the system choice for the opposite of what is showing. */
+function ThemeToggle() {
+  const [choice, setChoice] = useState<ThemeChoice>(savedTheme);
+  const dark = choice === "dark" || (choice === "system" && isDark());
+  return (
+    <button
+      type="button"
+      className="btn"
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+      title={dark ? "Switch to light mode" : "Switch to dark mode"}
+      onClick={() => {
+        const next: ThemeChoice = dark ? "light" : "dark";
+        applyTheme(next);
+        setChoice(next);
+      }}
+    >
+      {dark ? "Light" : "Dark"}
+    </button>
+  );
 }
 
 export function TopBar({
@@ -116,6 +138,7 @@ export function TopBar({
             Copilot
           </button>
         )}
+        <ThemeToggle />
         <SyntheticIndicator active={selected?.contains_synthetic_data} />
         {newProject}
         {route.projectId && (

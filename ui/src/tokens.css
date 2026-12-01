@@ -98,7 +98,7 @@
     --map-selected: #6aa1ff;
     --map-high: #efa055;
     --map-sli: #5dc388;
-    --map-nodata: #3a4c57;
+    --map-nodata: #7f93a0;
     color-scheme: dark;
   }
 }
@@ -146,6 +146,6 @@
   --map-selected: #6aa1ff;
   --map-high: #efa055;
   --map-sli: #5dc388;
-  --map-nodata: #3a4c57;
+  --map-nodata: #7f93a0;
   color-scheme: dark;
 }

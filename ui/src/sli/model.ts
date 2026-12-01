@@ -1,6 +1,7 @@
 // What an SLI card says, in plain words. It only formats what the server sent (R13).
 import type { ElementDefinition } from "cytoscape";
 import type { SliView } from "../api/types";
+import { isRate } from "../slo/model";
 
 export const SCOPE_TEXT = {
   boundary: "boundary: where the user meets the system",
@@ -10,6 +11,10 @@ export const SCOPE_TEXT = {
 /** "The share of <valid events> that <good events>, within 300 ms." */
 export function definition(v: SliView): string {
   const { valid, good, threshold } = v.sli;
+  if (v.sli.tenet === "throughput" && threshold && isRate(threshold.unit)) {
+    // Counted per second: a second with traffic is valid, and good when it served enough.
+    return `The share of seconds with traffic that serve at least ${threshold.value} ${threshold.unit} (${good.description}), among ${valid.description}.`;
+  }
   const within = threshold
     ? `, within ${threshold.value} ${threshold.unit}`
     : "";

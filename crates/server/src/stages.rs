@@ -484,11 +484,11 @@ fn start_topology(
     let stored: i64 = sql
         .query_row("SELECT COUNT(*) FROM spans", [], |r| r.get(0))
         .map_err(|e| stage_failed("count the stored spans", e))?;
-    if stored == 0 {
-        if let Some(file) = std::env::var_os("WORKBENCH_TRACES") {
-            telemetry::import::import_file(&mut sql, std::path::Path::new(&file))
-                .map_err(|e| stage_failed("import WORKBENCH_TRACES", e))?;
-        }
+    if stored == 0
+        && let Some(file) = std::env::var_os("WORKBENCH_TRACES")
+    {
+        telemetry::import::import_file(&mut sql, std::path::Path::new(&file))
+            .map_err(|e| stage_failed("import WORKBENCH_TRACES", e))?;
     }
     let (compose, protos) = match &repo {
         Some(r) => (compose_files(r)?, proto_files(r)?),

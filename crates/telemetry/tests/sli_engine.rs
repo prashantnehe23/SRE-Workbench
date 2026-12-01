@@ -430,3 +430,47 @@ fn a_server_error_answer_in_a_simulation_is_not_good() {
     let b = c.buckets.get(&BASE).unwrap();
     assert_eq!((b.good, b.valid), (2, 4));
 }
+
+/// Throughput is a rate: a second with traffic is valid, and good when it served at least the
+/// threshold; a second with no traffic is not a valid event at all.
+#[test]
+fn a_throughput_sli_counts_seconds_with_traffic_against_a_per_second_minimum() {
+    let mut s = sli(EventSource::Span, vec![]);
+    s.tenet = Tenet::Throughput;
+    s.good.conditions = vec![cond(
+        "status_code",
+        Comparison::Neq,
+        Scalar::Text("ERROR".into()),
+    )];
+    s.threshold = Some(Threshold {
+        value: 3.0,
+        unit: "requests/s".into(),
+    });
+    let mut events = Vec::new();
+    // Second 0: 3 served (good). Second 1: 2 served (bad). Second 2: no traffic (not valid).
+    // Second 3: 4 requests, 2 of them errors, so 2 served (bad). Second 61: 3 served (good, minute 1).
+    for (i, (sec, status)) in [
+        (0.1, "OK"),
+        (0.2, "OK"),
+        (0.3, "OK"),
+        (1.1, "OK"),
+        (1.2, "OK"),
+        (3.1, "OK"),
+        (3.2, "OK"),
+        (3.3, "ERROR"),
+        (3.4, "ERROR"),
+        (61.1, "OK"),
+        (61.2, "OK"),
+        (61.3, "OK"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        events.push(event(&format!("e{i}"), sec, 10.0, status));
+    }
+    let c = compute(&s, events).unwrap();
+    let minute0 = c.buckets.get(&0).copied().unwrap();
+    let minute1 = c.buckets.get(&60).copied().unwrap();
+    assert_eq!((minute0.good, minute0.valid), (1, 3));
+    assert_eq!((minute1.good, minute1.valid), (1, 1));
+}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ApiError, Fmea, FmeaRow, StageStatus } from "../api/types";
 import { Computed, FactBadges, factFrame } from "../trust/Trust";
@@ -123,6 +123,91 @@ function Score({ value, source }: { value: number; source: "rule" | "model" | "h
   );
 }
 
+/** The run control. The start call returns only when the stage has finished, so while it is out the
+ *  panel says it is running and for how long; afterwards it says what came of it. */
+function RunPanel({
+  api,
+  projectId,
+  stageStatus,
+  rowCount,
+  onChanged,
+}: {
+  api: ApiClient;
+  projectId: string;
+  stageStatus: StageStatus | undefined;
+  rowCount: number;
+  onChanged: () => void;
+}) {
+  const [running, setRunning] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [finished, setFinished] = useState(false);
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(() => setSeconds((n) => n + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [running]);
+  const run = async () => {
+    setError(null);
+    setFinished(false);
+    setSeconds(0);
+    setRunning(true);
+    try {
+      await ok(
+        api.POST("/api/projects/{projectId}/stages/{stage}/start", { params: { path: { projectId, stage: "fmea" } } }),
+      );
+      setFinished(true);
+    } catch (e) {
+      setError(asApiError(e, "The stage could not be started."));
+    } finally {
+      setRunning(false);
+      onChanged();
+    }
+  };
+  const canRun = stageStatus === "pending" || stageStatus === "failed";
+  if (!canRun && !running && !error && !finished) return null;
+  const title = running
+    ? "Running the FMEA…"
+    : error
+      ? "The FMEA did not finish"
+      : finished
+        ? "The FMEA has finished"
+        : stageStatus === "failed"
+          ? "The last FMEA run failed"
+          : "The FMEA has not run yet";
+  const detail = running
+    ? `Working for ${seconds} s. The rules score what the code and traces show, then the model is asked once per critical component. Leave this page open.`
+    : error
+      ? "Fix the cause below and run it again."
+      : finished
+        ? `${rowCount} failure mode${rowCount === 1 ? "" : "s"} proposed. Review them, then approve with the gate card below.`
+        : "Needs the service view approved and a model configured.";
+  return (
+    <section aria-label="Run the FMEA" className="panel run-panel" data-running={running}>
+      <div className="run-head">
+        {running ? (
+          <span className="spinner" aria-hidden="true" />
+        ) : (
+          <span className="step-dot" data-state={error ? "bad" : finished ? "ok" : "idle"} aria-hidden="true" />
+        )}
+        <div className="grow">
+          <strong>{title}</strong>
+          <div className="muted" role="status" aria-live="polite">
+            {detail}
+          </div>
+        </div>
+        {canRun && (
+          <button type="button" className="btn primary" disabled={running} onClick={() => void run()}>
+            {running ? "Running…" : stageStatus === "failed" ? "Run the FMEA again" : "Run the FMEA"}
+          </button>
+        )}
+      </div>
+      {running && <div className="indeterminate" aria-hidden="true" />}
+      {error && <Problem error={error} />}
+    </section>
+  );
+}
+
 function Loaded({
   api,
   projectId,
@@ -137,11 +222,11 @@ function Loaded({
   onChanged: () => void;
 }) {
   const [sort, setSort] = useState<{ key: SortKey; direction: Direction }>({ key: "rpn", direction: "desc" });
-  const [runError, setRunError] = useState<ApiError | null>(null);
-  // S13.7 (partial): filter by the priority band the server serves; the UI does not classify (R3).
-  // TRADEOFF: "All" stays the default for now (the backlog asks for Critical + high first).
+  // The filter is by the priority band the server serves; the UI does not classify (R3).
   const [only, setOnly] = useState<"all" | "urgent">("all");
   const urgent = fmea.rows.filter((r) => r.priority.band !== "medium");
+  const critical = fmea.rows.filter((r) => r.priority.band === "critical").length;
+  const high = fmea.rows.filter((r) => r.priority.band === "high").length;
   const [cell, setCell] = useState<[number, number] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const shown = (only === "urgent" ? urgent : fmea.rows).filter(
@@ -149,146 +234,178 @@ function Loaded({
   );
   const rows = sortRows(shown, sort.key, sort.direction);
   const canEdit = stageStatus === "awaiting_approval";
-  const run = async () => {
-    setRunError(null);
-    try {
-      await ok(
-        api.POST("/api/projects/{projectId}/stages/{stage}/start", { params: { path: { projectId, stage: "fmea" } } }),
-      );
-      onChanged();
-    } catch (e) {
-      setRunError(asApiError(e, "The stage could not be started."));
-    }
-  };
+  const selected = fmea.rows.find((r) => r.failure_mode.id === open) ?? rows[0];
   const header = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, direction: s.direction === "asc" ? "desc" : "asc" } : { key, direction: firstDirection(key) }));
   return (
     <>
-      <p className="legend">
-        S is severity, O occurrence and D detection, each from 1 to 10 with 10 the worst (most severe, most likely, hardest to
-        detect). RPN is S × O × D, computed by the server. The priority band follows the RPN (above 200 High, above 400 Critical) but a severity of 9 or more is never below High. Beside each score: who set it — a <em>rule</em> from evidence, the{" "}
-        <em>model</em> with a rationale, or <em>you</em>.
-      </p>
-      {fmea.rows.some((r) => r.watchlist) && (
-        <section aria-label="Catastrophic watchlist">
-          <h3>Catastrophic watchlist</h3>
-          <p className="muted">
-            Severity 9 or 10. These stay at High or above however low the RPN is, and lowering one below 9 needs a written reason.
-          </p>
-          <ul>
-            {fmea.rows
-              .filter((r) => r.watchlist)
-              .map((r) => (
-                <li key={r.failure_mode.id}>
-                  {componentName(r.component_id)}: {r.failure_mode.name} (severity {r.severity}, RPN {r.rpn}, {BAND_TEXT[r.priority.band]})
-                </li>
-              ))}
-          </ul>
-        </section>
+      <RunPanel api={api} projectId={projectId} stageStatus={stageStatus} rowCount={fmea.rows.length} onChanged={onChanged} />
+      {stageStatus === "approved" && fmea.rows.length === 0 && (
+        <p role="alert" className="problem">
+          <strong>No failure modes.</strong> This stage was approved with nothing in it, so the SLI stage has nothing to cover. Check
+          that the journey's entry point matches the traces (the service view should show traces), then run the FMEA again.
+        </p>
       )}
-      {rows.length === 0 ? (
+      <div className="tiles">
+        <div className="tile">
+          <span className="eyebrow">Critical</span>
+          <span className="big num" data-level="crit">
+            {critical}
+          </span>
+          <span className="muted">Severity 9–10 or RPN above 400</span>
+        </div>
+        <div className="tile">
+          <span className="eyebrow">High</span>
+          <span className="big num" data-level="high">
+            {high}
+          </span>
+          <span className="muted">RPN above 200</span>
+        </div>
+        <div className="tile">
+          <span className="eyebrow">All failure modes</span>
+          <span className="big num">{fmea.rows.length}</span>
+          <span className="muted">{fmea.rows.filter((r) => r.watchlist).length} on the catastrophic watchlist</span>
+        </div>
+      </div>
+      <p className="legend">
+        S is severity, O occurrence and D detection, each from 1 to 10 with 10 the worst. RPN is S × O × D, computed by the server.
+        Beside each score in the table: who set it — a <em>rule</em> from evidence, the <em>model</em> with a rationale, or <em>you</em>.
+      </p>
+      {fmea.rows.length === 0 ? (
         <p>No failure modes yet. They appear once the FMEA stage has run.</p>
       ) : (
-        <div className="table-wrap" tabIndex={0}>
-        <Matrix rows={fmea.rows} cell={cell} onCell={setCell} />
-        <Detail row={fmea.rows.find((r) => r.failure_mode.id === open)} />
-        <div className="seg" role="group" aria-label="Show">
-          <button type="button" aria-pressed={only === "urgent"} onClick={() => setOnly("urgent")}>
-            Critical + high ({urgent.length})
-          </button>
-          <button type="button" aria-pressed={only === "all"} onClick={() => setOnly("all")}>
-            All ({fmea.rows.length})
-          </button>
-        </div>
-        <table aria-label="Failure modes">
-          <thead>
-            <tr>
-              {COLUMNS.map((c) => (
-                <th
-                  key={c.label}
-                  scope="col"
-                  aria-sort={c.key && sort.key === c.key ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
-                >
-                  {c.key ? (
-                    <button type="button" onClick={() => header(c.key as SortKey)}>
-                      {c.label}
-                    </button>
-                  ) : (
-                    c.label
-                  )}
-                </th>
-              ))}
-              {canEdit && <th scope="col">Edit</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const env = r.failure_mode.body.envelope;
-              return (
-                <tr key={r.failure_mode.id} {...factFrame(env.status, r.failure_mode.id)}>
-                  <td>{componentName(r.component_id)}</td>
-                  <td>
-                    {r.failure_mode.name}{" "}
-                    <button type="button" className="link" onClick={() => setOpen(r.failure_mode.id)} aria-label={`Details of ${r.failure_mode.name}`}>
-                      Details
-                    </button>
-                    <br />
-                    <FactBadges envelope={env} />
-                    {r.rationale && (
-                      <details>
-                        <summary>Why these scores</summary>
-                        <p>{r.rationale}</p>
-                        <p className="muted">Cause: {r.cause}</p>
-                      </details>
-                    )}
-                  </td>
-                  <td>{r.effect}</td>
-                  <td>
-                    <Score value={r.severity} source={r.score_sources.severity} />
-                  </td>
-                  <td>
-                    <Score value={r.occurrence} source={r.score_sources.occurrence} />
-                  </td>
-                  <td>
-                    <Score value={r.detection} source={r.score_sources.detection} />
-                  </td>
-                  <td className="computed-cell">
-                    <Computed>
-                      <strong>{r.rpn}</strong>
-                    </Computed>
-                  </td>
-                  <td title={r.priority.reason} className="computed-cell">
-                    <Computed>
+        <>
+          <div className="fm-split">
+            <section aria-label="Failure mode list" className="panel">
+              <div className="panel-h">
+                <h3>Failure modes</h3>
+                <div className="seg" role="group" aria-label="Show">
+                  <button type="button" aria-pressed={only === "urgent"} onClick={() => setOnly("urgent")}>
+                    Critical + high ({urgent.length})
+                  </button>
+                  <button type="button" aria-pressed={only === "all"} onClick={() => setOnly("all")}>
+                    All ({fmea.rows.length})
+                  </button>
+                </div>
+              </div>
+              <Matrix rows={fmea.rows} cell={cell} onCell={setCell} />
+              <ul className="fm-rows" aria-label="Failure modes">
+                {rows.length === 0 && <li className="faint">No failure modes in this selection.</li>}
+                {rows.map((r) => (
+                  <li key={r.failure_mode.id}>
+                    <button
+                      type="button"
+                      className="fm-row"
+                      aria-pressed={selected?.failure_mode.id === r.failure_mode.id}
+                      aria-label={`Details of ${r.failure_mode.name}`}
+                      onClick={() => setOpen(r.failure_mode.id)}
+                    >
+                      <span className="sev" data-band={r.priority.band} aria-hidden="true" />
+                      <span className="grow">
+                        <span className="fm-name">{r.failure_mode.name}</span>
+                        <span className="faint mono">
+                          {componentName(r.component_id)} · S{r.severity} O{r.occurrence} D{r.detection} · RPN {r.rpn}
+                        </span>
+                      </span>
                       <span className="tag" data-band={r.priority.band}>
                         {BAND_TEXT[r.priority.band]}
                       </span>
-                    </Computed>
-                    <br />
-                    <span className="muted">{r.priority.reason}</span>
-                  </td>
-                  <td>{r.tenet}</td>
-                  <td>{r.evidence.join(", ")}</td>
-                  {canEdit && (
-                    <td>
-                      <Edit api={api} projectId={projectId} row={r} onDone={onChanged} />
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <div>
+              <Detail row={selected} />
+              {selected && canEdit && (
+                <div className="panel">
+                  <Edit api={api} projectId={projectId} row={selected} onDone={onChanged} />
+                </div>
+              )}
+            </div>
+          </div>
+          {fmea.rows.some((r) => r.watchlist) && (
+            <section aria-label="Catastrophic watchlist" className="panel">
+              <h3>Catastrophic watchlist</h3>
+              <p className="muted">
+                Severity 9 or 10. These stay at High or above however low the RPN is, and lowering one below 9 needs a written reason.
+              </p>
+              <ul>
+                {fmea.rows
+                  .filter((r) => r.watchlist)
+                  .map((r) => (
+                    <li key={r.failure_mode.id}>
+                      {componentName(r.component_id)}: {r.failure_mode.name} (severity {r.severity}, RPN {r.rpn}, {BAND_TEXT[r.priority.band]})
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          )}
+          <details className="panel fm-table">
+            <summary>All scores as a sortable table</summary>
+            <div className="table-wrap" tabIndex={0}>
+              <table aria-label="Failure mode scores">
+                <thead>
+                  <tr>
+                    {COLUMNS.map((c) => (
+                      <th
+                        key={c.label}
+                        scope="col"
+                        aria-sort={c.key && sort.key === c.key ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
+                      >
+                        {c.key ? (
+                          <button type="button" onClick={() => header(c.key as SortKey)}>
+                            {c.label}
+                          </button>
+                        ) : (
+                          c.label
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.failure_mode.id} {...factFrame(r.failure_mode.body.envelope.status, r.failure_mode.id)}>
+                      <td>{componentName(r.component_id)}</td>
+                      <td>
+                        {r.failure_mode.name}
+                        <br />
+                        <FactBadges envelope={r.failure_mode.body.envelope} />
+                      </td>
+                      <td>{r.effect}</td>
+                      <td>
+                        <Score value={r.severity} source={r.score_sources.severity} />
+                      </td>
+                      <td>
+                        <Score value={r.occurrence} source={r.score_sources.occurrence} />
+                      </td>
+                      <td>
+                        <Score value={r.detection} source={r.score_sources.detection} />
+                      </td>
+                      <td className="computed-cell">
+                        <Computed>
+                          <strong>{r.rpn}</strong>
+                        </Computed>
+                      </td>
+                      <td className="computed-cell" title={r.priority.reason}>
+                        <Computed>
+                          <span className="tag" data-band={r.priority.band}>
+                            {BAND_TEXT[r.priority.band]}
+                          </span>
+                        </Computed>
+                      </td>
+                      <td>{r.tenet}</td>
+                      <td>{r.evidence.join(", ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </>
       )}
-      {stageStatus === "pending" || stageStatus === "failed" ? (
-        <p>
-          <button type="button" onClick={() => void run()}>
-            Run the FMEA
-          </button>{" "}
-          <span className="muted">Needs the service view approved and a model configured. It asks the model once per critical component.</span>
-          {runError && <Problem error={runError} />}
-        </p>
-      ) : stageStatus === "approved" ? (
+      {stageStatus === "approved" ? (
         <p className="muted">Approved. The scores are fixed.</p>
       ) : stageStatus === "awaiting_approval" ? (
         <p className="muted">Approve it with the gate card below.</p>
@@ -313,9 +430,14 @@ export function FmeaScreen({
     ok(api.GET("/api/projects/{projectId}/fmea", { params: { path: { projectId } } })),
   );
   return (
-    <section aria-label="FMEA">
-      <h2>Failure modes and effects</h2>
-      <ServiceMap api={api} projectId={projectId} title="Service map" defaultOverlay="failure_modes" />
+    <section aria-label="FMEA" className="fmea-page">
+      <div className="page-head">
+        <span className="eyebrow">Assess risk</span>
+        <h2>Failure modes and effects</h2>
+        <p className="muted">
+          Scored by rules where there is evidence and by the model where there is not. Critical and high modes go forward to SLI design.
+        </p>
+      </div>
       {loaded.state === "loading" && <p>Loading the FMEA…</p>}
       {loaded.state === "error" && <Problem error={loaded.error} />}
       {loaded.state === "ready" && (
@@ -330,6 +452,7 @@ export function FmeaScreen({
           }}
         />
       )}
+      <ServiceMap api={api} projectId={projectId} title="Service map" defaultOverlay="failure_modes" />
     </section>
   );
 }
